@@ -1,0 +1,22 @@
+# Không dùng package flutter_lints (giữ 0 dependency ngoài) — bật thủ công các luật chính.
+analyzer:
+  exclude:
+    - build/**
+    - windows/**
+  language:
+    strict-casts: true
+    strict-raw-types: true
+
+linter:
+  rules:
+    - always_declare_return_types
+    - avoid_print
+    - avoid_unnecessary_containers
+    - curly_braces_in_flow_control_structures
+    - prefer_const_constructors
+    - prefer_const_constructors_in_immutables
+    - prefer_const_declarations
+    - prefer_final_fields
+    - sized_box_for_whitespace
+    - unnecessary_this
+    - use_key_in_widget_constructors

@@ -1,0 +1,19 @@
+name: noteti
+description: "Bảng trắng ghi chú vẽ tay tối giản, offline-first."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.5.0
+
+# Mốc 1: không dùng package bên thứ ba, chỉ Flutter SDK.
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
