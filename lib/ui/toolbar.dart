@@ -72,6 +72,24 @@ class Toolbar extends StatelessWidget {
                   tool(DrawingTool.text, const Icon(Icons.title),
                       'Văn bản (T) — bấm để gõ, kéo để di chuyển'),
                   const _Separator(),
+                  _ToolButton(
+                    icon: const Icon(Icons.auto_fix_high),
+                    tooltip: c.smartShape
+                        ? 'Nắn nét: BẬT (S) — vẽ rồi giữ yên để nắn hình, '
+                            'kẻ vạch dọc qua khung chữ nhật để tạo Array'
+                        : 'Nắn nét: TẮT (S)',
+                    selected: c.smartShape,
+                    onPressed: () => c.smartShape = !c.smartShape,
+                  ),
+                  _ToolButton(
+                    icon: const Icon(Icons.format_list_numbered),
+                    tooltip: settings.showIndices
+                        ? 'Ẩn chỉ số Array (I)'
+                        : 'Hiện chỉ số Array (I)',
+                    selected: settings.showIndices,
+                    onPressed: settings.toggleIndices,
+                  ),
+                  const _Separator(),
                   PenOptions(
                     controller: c,
                     palette: BoardPalette.of(dark: settings.dark),

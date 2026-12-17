@@ -52,6 +52,32 @@ void main() {
     expect(find.text('100%'), findsOneWidget);
   });
 
+  testWidgets('Vẽ khung (R) + vạch dọc (L) → Array; bấm đúp ô để gõ giá trị',
+      (tester) async {
+    await tester.pumpWidget(const NotetiApp());
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await _mouseDrag(tester, const [Offset(200, 250), Offset(400, 300)]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    await _mouseDrag(tester, const [Offset(300, 245), Offset(300, 305)]);
+
+    // Bấm đúp vào ô thứ 2 (công cụ bút).
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await _mouseDrag(tester, const [Offset(350, 275)]);
+    await tester.pump(const Duration(milliseconds: 50));
+    await _mouseDrag(tester, const [Offset(350, 275)]);
+    await tester.pump(); // post-frame: ô nhập xin focus
+    expect(find.byType(TextField), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '7');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(find.byType(TextField), findsNothing);
+
+    // Undo lần 1 bỏ giá trị, lần 2 tách Array → vẫn còn thao tác để undo.
+    expect(_button(tester, Icons.undo).onPressed, isNotNull);
+  });
+
   testWidgets('Gõ chữ không kích hoạt phím tắt; Esc xác nhận',
       (tester) async {
     await tester.pumpWidget(const NotetiApp());

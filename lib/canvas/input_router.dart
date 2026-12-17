@@ -6,8 +6,9 @@ import 'package:flutter/widgets.dart';
 
 import '../models/stroke_point.dart';
 import 'drawing_controller.dart';
+import 'hold_detector.dart';
 
-enum _Action { draw, erase, shape, pan, textPress, textMove }
+enum _Action { draw, erase, shape, pan, textPress, textMove, resizeArray }
 
 /// Nhận pointer thô qua [Listener], phân nhánh theo thiết bị và công cụ.
 ///
@@ -17,6 +18,8 @@ enum _Action { draw, erase, shape, pan, textPress, textMove }
 /// - touch: dùng công cụ khi chưa thấy bút; khi đã thấy bút thì ngón tay chỉ
 ///   kéo bảng (palm rejection).
 /// - Cuộn chuột: Ctrl → zoom quanh con trỏ; thường → pan dọc; Shift → pan ngang.
+/// - Array: kéo cạnh phải để thêm/giãn ô; bấm đúp vào ô để gõ giá trị.
+/// - Smart Shape: vẽ rồi giữ yên ~400ms → nắn nét (xem [HoldDetector]).
 class InputRouter extends StatefulWidget {
   const InputRouter({super.key, required this.controller, required this.child});
 
@@ -28,8 +31,11 @@ class InputRouter extends StatefulWidget {
 }
 
 class _InputRouterState extends State<InputRouter> {
-  /// Kéo quá ngưỡng này (px màn hình) trên chữ thì thành "di chuyển chữ".
-  static const double _dragSlop = 4;
+  /// Kéo quá ngưỡng này (px màn hình) thì không còn là "bấm".
+  static const double _tapSlop = 4;
+
+  /// Hai lần bấm cách nhau trong khoảng này (px) mới tính là bấm đúp.
+  static const double _doubleTapSlop = 8;
 
   int? _pointer;
   _Action? _action;
@@ -37,8 +43,18 @@ class _InputRouterState extends State<InputRouter> {
   Offset _downScreen = Offset.zero;
   int? _pressedText;
   double _lastPanZoomScale = 1;
+  Duration? _lastTapTime;
+  Offset _lastTapPosition = Offset.zero;
+
+  late final HoldDetector _hold = HoldDetector(onHold: _onHold);
 
   DrawingController get _c => widget.controller;
+
+  @override
+  void dispose() {
+    _hold.cancel();
+    super.dispose();
+  }
 
   _Action get _toolAction => switch (_c.tool) {
         DrawingTool.hand => _Action.pan,
@@ -70,6 +86,10 @@ class _InputRouterState extends State<InputRouter> {
     }
   }
 
+  /// Các thao tác được phép "nhường" cho tay nắm / ô của Array.
+  static bool _canUseArrayGestures(_Action a) =>
+      a == _Action.draw || a == _Action.shape || a == _Action.textPress;
+
   static bool _isPen(PointerDeviceKind kind) =>
       kind == PointerDeviceKind.stylus ||
       kind == PointerDeviceKind.invertedStylus;
@@ -89,30 +109,60 @@ class _InputRouterState extends State<InputRouter> {
     return StrokePoint(w.dx, w.dy, pressure);
   }
 
+  bool _isDoubleTap(PointerDownEvent e) {
+    final last = _lastTapTime;
+    return last != null &&
+        e.timeStamp - last <= kDoubleTapTimeout &&
+        (e.localPosition - _lastTapPosition).distance <= _doubleTapSlop;
+  }
+
+  void _onHold() {
+    if (_action == _Action.draw) _c.trySnapActiveStroke();
+  }
+
   void _onDown(PointerDownEvent e) {
     if (_pointer != null) return; // chỉ theo dõi 1 con trỏ tại một thời điểm
     if (_c.isEditingText) {
       _c.commitTextEdit(); // bấm ra ngoài ô chữ = xác nhận
       return;
     }
-    final action = _resolve(e);
+    var action = _resolve(e);
     if (action == null) return;
+    final world = _world(e);
+
+    if (_canUseArrayGestures(action)) {
+      final edge = _c.arrayRightEdgeAt(world);
+      if (edge != null) {
+        action = _Action.resizeArray;
+        _c.beginArrayResize(edge);
+      } else if (_isDoubleTap(e)) {
+        final cell = _c.arrayCellAt(world);
+        if (cell != null) {
+          _lastTapTime = null;
+          _c.startCellEdit(cell.$1, cell.$2);
+          return;
+        }
+      }
+    }
+
     _pointer = e.pointer;
     _action = action;
     _downScreen = e.localPosition;
     switch (action) {
       case _Action.draw:
         _c.beginStroke(_toPoint(e), pressureSensitive: _hasPressure(e));
+        if (_c.smartShape) _hold.start(e.localPosition);
       case _Action.erase:
-        _c.beginErase(_world(e));
+        _c.beginErase(world);
       case _Action.shape:
         final kind = _c.tool.shapeKind;
-        if (kind != null) _c.beginShape(kind, _world(e));
+        if (kind != null) _c.beginShape(kind, world);
       case _Action.pan:
         _c.panning = true;
       case _Action.textPress:
-        _pressedText = _c.textIndexAt(_world(e));
+        _pressedText = _c.textIndexAt(world);
       case _Action.textMove:
+      case _Action.resizeArray:
         break;
     }
   }
@@ -121,6 +171,7 @@ class _InputRouterState extends State<InputRouter> {
     if (e.pointer != _pointer) return;
     switch (_action) {
       case _Action.draw:
+        if (_hold.move(e.localPosition)) _c.cancelSnapPreview();
         _c.extendStroke(_toPoint(e));
       case _Action.erase:
         _c.eraseTo(_world(e));
@@ -132,13 +183,16 @@ class _InputRouterState extends State<InputRouter> {
       case _Action.textPress:
         final index = _pressedText;
         if (index != null &&
-            (e.localPosition - _downScreen).distance > _dragSlop) {
+            (e.localPosition - _downScreen).distance > _tapSlop) {
           _action = _Action.textMove;
           _c.beginMoveText(index, _c.camera.toWorld(_downScreen));
           _c.moveTextTo(_world(e));
         }
       case _Action.textMove:
         _c.moveTextTo(_world(e));
+      case _Action.resizeArray:
+        _c.resizeArrayTo(_world(e),
+            stretch: HardwareKeyboard.instance.isShiftPressed);
       case null:
         break;
     }
@@ -146,6 +200,8 @@ class _InputRouterState extends State<InputRouter> {
 
   void _onUp(PointerUpEvent e) {
     if (e.pointer != _pointer) return;
+    _hold.cancel();
+    final world = _world(e);
     switch (_action) {
       case _Action.draw:
         _c.endStroke();
@@ -156,17 +212,32 @@ class _InputRouterState extends State<InputRouter> {
       case _Action.pan:
         _c.panning = false;
       case _Action.textPress:
-        _c.startTextEdit(index: _pressedText, at: _world(e));
+        final cell = _pressedText == null ? _c.arrayCellAt(world) : null;
+        if (cell != null) {
+          _c.startCellEdit(cell.$1, cell.$2);
+        } else {
+          _c.startTextEdit(index: _pressedText, at: world);
+        }
       case _Action.textMove:
         _c.endMoveText();
+      case _Action.resizeArray:
+        _c.endArrayResize();
       case null:
         break;
+    }
+    // Ghi nhận cú "bấm" (không kéo) để nhận bấm đúp lần sau.
+    if ((e.localPosition - _downScreen).distance <= _tapSlop) {
+      _lastTapTime = e.timeStamp;
+      _lastTapPosition = e.localPosition;
+    } else {
+      _lastTapTime = null;
     }
     _reset();
   }
 
   void _onCancel(PointerCancelEvent e) {
     if (e.pointer != _pointer) return;
+    _hold.cancel();
     switch (_action) {
       case _Action.draw:
         _c.cancelStroke();
@@ -178,6 +249,8 @@ class _InputRouterState extends State<InputRouter> {
         _c.panning = false;
       case _Action.textMove:
         _c.endMoveText();
+      case _Action.resizeArray:
+        _c.endArrayResize();
       case _Action.textPress:
       case null:
         break;
@@ -189,6 +262,13 @@ class _InputRouterState extends State<InputRouter> {
     _pointer = null;
     _action = null;
     _pressedText = null;
+  }
+
+  /// Rê chuột: đổi con trỏ khi nằm trên tay nắm cạnh phải Array.
+  void _onHover(PointerHoverEvent e) {
+    final tool = _c.tool;
+    final usable = tool != DrawingTool.hand && tool != DrawingTool.eraser;
+    _c.hoverResize = usable && _c.arrayRightEdgeAt(_world(e)) != null;
   }
 
   void _onSignal(PointerSignalEvent e) {
@@ -219,6 +299,7 @@ class _InputRouterState extends State<InputRouter> {
     if (_c.spaceHeld || _c.tool == DrawingTool.hand) {
       return SystemMouseCursors.grab;
     }
+    if (_c.resizeCursor) return SystemMouseCursors.resizeLeftRight;
     if (_c.tool == DrawingTool.text) return SystemMouseCursors.text;
     return SystemMouseCursors.precise;
   }
@@ -235,6 +316,7 @@ class _InputRouterState extends State<InputRouter> {
         onPointerMove: _onMove,
         onPointerUp: _onUp,
         onPointerCancel: _onCancel,
+        onPointerHover: _onHover,
         onPointerSignal: _onSignal,
         onPointerPanZoomStart: _onPanZoomStart,
         onPointerPanZoomUpdate: _onPanZoomUpdate,

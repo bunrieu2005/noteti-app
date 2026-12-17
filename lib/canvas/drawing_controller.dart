@@ -1,10 +1,14 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../geometry/array_recognizer.dart';
 import '../geometry/hit_test.dart';
 import '../geometry/point_filter.dart';
 import '../geometry/shape_geometry.dart';
+import '../geometry/shape_recognizer.dart';
+import '../models/array_element.dart';
 import '../models/element.dart';
 import '../models/shape.dart';
 import '../models/stroke.dart';
@@ -33,15 +37,23 @@ enum DrawingTool {
       };
 }
 
-/// Phiên gõ chữ đang mở. [index] != null nghĩa là đang sửa chữ có sẵn.
+/// Phiên gõ chữ đang mở.
+///
+/// - [index] != null: đang sửa [TextElement] có sẵn.
+/// - [arrayIndex] != null: đang sửa ô [cell] của một [ArrayElement]
+///   (khi đó [boxWidth] × [boxHeight] là kích thước ô).
 class TextEditSession {
   const TextEditSession({
     required this.id,
-    required this.index,
     required this.x,
     required this.y,
     required this.fontSize,
     required this.color,
+    this.index,
+    this.arrayIndex,
+    this.cell,
+    this.boxWidth = 0,
+    this.boxHeight = 0,
   });
 
   final int id;
@@ -50,9 +62,16 @@ class TextEditSession {
   final double y;
   final double fontSize;
   final int color;
+  final int? arrayIndex;
+  final int? cell;
+  final double boxWidth;
+  final double boxHeight;
+
+  bool get isCell => arrayIndex != null;
 }
 
-/// Trạng thái lớp động (tọa độ bảng): nét đang vẽ, hình đang kéo, con trỏ tẩy.
+/// Trạng thái lớp động (tọa độ bảng): nét đang vẽ, hình đang kéo,
+/// hình nắn xem trước và con trỏ tẩy.
 ///
 /// Tách khỏi [DrawingController] để mỗi lần di bút chỉ lớp động vẽ lại.
 class ActiveLayer extends ChangeNotifier {
@@ -64,12 +83,16 @@ class ActiveLayer extends ChangeNotifier {
   bool _pressureSensitive = false;
   Offset? _eraserPosition;
   ShapeElement? _draft;
+  ShapeElement? _snapPreview;
 
   int get color => _color;
   double get width => _width;
   bool get pressureSensitive => _pressureSensitive;
   Offset? get eraserPosition => _eraserPosition;
   ShapeElement? get draft => _draft;
+
+  /// Hình đã nắn đang xem trước (thay cho nét tay khi đang giữ yên).
+  ShapeElement? get snapPreview => _snapPreview;
 
   void start(StrokePoint first,
       {required int color,
@@ -78,6 +101,7 @@ class ActiveLayer extends ChangeNotifier {
     _color = color;
     _width = width;
     _pressureSensitive = pressureSensitive;
+    _snapPreview = null;
     _points
       ..clear()
       ..add(first);
@@ -90,8 +114,9 @@ class ActiveLayer extends ChangeNotifier {
   }
 
   void clear() {
-    if (_points.isEmpty) return;
+    if (_points.isEmpty && _snapPreview == null) return;
     _points.clear();
+    _snapPreview = null;
     notifyListeners();
   }
 
@@ -111,6 +136,12 @@ class ActiveLayer extends ChangeNotifier {
     _draft = draft;
     notifyListeners();
   }
+
+  void setSnapPreview(ShapeElement? preview) {
+    if (preview == null && _snapPreview == null) return;
+    _snapPreview = preview;
+    notifyListeners();
+  }
 }
 
 /// Bộ điều khiển trung tâm của bảng vẽ. Mọi tọa độ nhận vào là tọa độ bảng.
@@ -122,6 +153,9 @@ class ActiveLayer extends ChangeNotifier {
 class DrawingController extends ChangeNotifier {
   /// Bán kính tẩy theo pixel màn hình (không đổi cảm giác khi zoom).
   static const double eraserRadius = 10;
+
+  /// Vùng bắt tay nắm cạnh phải Array (pixel màn hình).
+  static const double resizeHandleTolerance = 6;
   static const double minWidth = 1;
   static const double maxWidth = 24;
 
@@ -143,8 +177,10 @@ class DrawingController extends ChangeNotifier {
   DrawingTool _tool = DrawingTool.pen;
   int _color = 0xFF1F1F1F;
   double _width = 3;
+  bool _smartShape = true;
   bool _spaceHeld = false;
   bool _panning = false;
+  bool _hoverResize = false;
 
   DrawingTool get tool => _tool;
   int get color => _color;
@@ -154,6 +190,14 @@ class DrawingController extends ChangeNotifier {
   bool get spaceHeld => _spaceHeld;
   bool get panning => _panning;
   bool get isEditingText => textEdit.value != null;
+
+  /// Bật nắn nét (Draw & Hold) và tự gộp Array.
+  bool get smartShape => _smartShape;
+
+  /// Con trỏ đang ở tay nắm cạnh phải Array, hoặc đang kéo giãn.
+  bool get resizeCursor => _hoverResize || _resizeIndex != null;
+
+  /// Chỉ số [TextElement] đang được sửa (ẩn khỏi lớp tĩnh).
   int? get editingIndex => textEdit.value?.index;
 
   /// Cỡ chữ cho chữ mới, đi theo thanh trượt độ dày (3 → 20px).
@@ -179,6 +223,13 @@ class DrawingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  set smartShape(bool value) {
+    if (_smartShape == value) return;
+    _smartShape = value;
+    if (!value) cancelSnapPreview();
+    notifyListeners();
+  }
+
   set spaceHeld(bool value) {
     if (_spaceHeld == value) return;
     _spaceHeld = value;
@@ -191,11 +242,18 @@ class DrawingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  set hoverResize(bool value) {
+    if (_hoverResize == value) return;
+    _hoverResize = value;
+    notifyListeners();
+  }
+
   bool get _busy =>
       active.points.isNotEmpty ||
       _shapeStart != null ||
       _erasing ||
       _moveIndex != null ||
+      _resizeIndex != null ||
       isEditingText;
 
   // ---------------------------------------------------------------- Bút
@@ -215,19 +273,59 @@ class DrawingController extends ChangeNotifier {
     active.add(p);
   }
 
+  /// Kết thúc nét. Nếu nét được nắn → 2 bước undo: nét tay, rồi nắn.
+  /// Sau đó thử gộp Array (thêm 1 bước undo nếu gộp).
   void endStroke() {
-    if (active.points.isEmpty) return;
+    final pts = active.points;
+    if (pts.isEmpty) return;
+    // Chạm bút gần như không di chuyển trong ô Array (vd. cú bấm đầu của
+    // bấm đúp) → không để lại chấm mực.
+    final tapRadius = 3 / camera.scale;
+    final first = pts.first;
+    final isTap = pts.every((p) =>
+        (p.x - first.x).abs() <= tapRadius &&
+        (p.y - first.y).abs() <= tapRadius);
+    if (isTap && arrayCellAt(Offset(first.x, first.y)) != null) {
+      active.clear();
+      return;
+    }
     final stroke = Stroke(
-      points: active.points,
+      points: pts,
       color: active.color,
       width: active.width,
       pressureSensitive: active.pressureSensitive,
     );
+    // Bật Smart Shape → nắn ngay khi nhấc bút, không cần giữ yên.
+    final preview =
+        active.snapPreview ?? (_smartShape ? recognizeShape(stroke) : null);
     active.clear();
     _execute(AddElementCommand(stroke));
+
+    final index = _elements.length - 1;
+    if (preview != null) {
+      _execute(ReplaceElementsCommand.of(_elements, [index], preview,
+          anchor: index));
+    }
+    if (_smartShape) _tryMergeArray(index);
   }
 
   void cancelStroke() => active.clear();
+
+  /// Gọi khi bút giữ yên đủ lâu: nhận diện nét đang vẽ và hiện hình xem trước.
+  bool trySnapActiveStroke() {
+    if (!_smartShape || active.points.length < 3) return false;
+    final shape = recognizeShape(Stroke(
+      points: active.points,
+      color: active.color,
+      width: active.width,
+    ));
+    if (shape == null) return false;
+    active.setSnapPreview(shape);
+    return true;
+  }
+
+  /// Bút di chuyển tiếp sau khi đã nắn → hủy nắn, quay lại nét tay.
+  void cancelSnapPreview() => active.setSnapPreview(null);
 
   // --------------------------------------------------------- Hình khối
 
@@ -274,12 +372,99 @@ class DrawingController extends ChangeNotifier {
         : w < minSize || h < minSize;
     if (tooSmall) return;
     _execute(AddElementCommand(draft));
+    if (_smartShape) _tryMergeArray(_elements.length - 1);
   }
 
   void cancelShape() {
     _shapeStart = null;
     _shapeKind = null;
     active.setDraft(null);
+  }
+
+  // --------------------------------------------------------------- Array
+
+  /// Gộp khung + vạch dọc thành Array (1 bước undo riêng).
+  void _tryMergeArray(int index) {
+    final merge = findArrayMerge(_elements, index);
+    if (merge == null) return;
+    _execute(ReplaceElementsCommand.of(_elements, merge.indices, merge.result,
+        anchor: merge.anchor));
+  }
+
+  /// (chỉ số Array, ô) dưới điểm [world], Array trên cùng được ưu tiên.
+  (int, int)? arrayCellAt(Offset world) {
+    for (var i = _elements.length - 1; i >= 0; i--) {
+      final e = _elements[i];
+      if (e is ArrayElement) {
+        final cell = e.cellAt(world.dx, world.dy);
+        if (cell != null) return (i, cell);
+      }
+    }
+    return null;
+  }
+
+  /// Chỉ số Array có tay nắm cạnh phải dưới điểm [world].
+  int? arrayRightEdgeAt(Offset world) {
+    final tolerance = resizeHandleTolerance / camera.scale;
+    for (var i = _elements.length - 1; i >= 0; i--) {
+      final e = _elements[i];
+      if (e is ArrayElement && e.nearRightEdge(world.dx, world.dy, tolerance)) {
+        return i;
+      }
+    }
+    return null;
+  }
+
+  int? _resizeIndex;
+  ArrayElement? _resizeOriginal;
+
+  void beginArrayResize(int index) {
+    _resizeIndex = index;
+    _resizeOriginal = _elements[index] as ArrayElement;
+    notifyListeners();
+  }
+
+  /// Kéo cạnh phải tới [world].
+  /// - Mặc định: thêm/bớt ô (bước = độ rộng 1 ô), tối thiểu 1 ô.
+  /// - [stretch] (Shift): giữ số ô, giãn đều độ rộng.
+  void resizeArrayTo(Offset world, {bool stretch = false}) {
+    final i = _resizeIndex;
+    final a = _resizeOriginal;
+    if (i == null || a == null) return;
+    final newWidth = world.dx - a.x;
+    final ArrayElement next;
+    if (stretch) {
+      final cw = math.max(ArrayElement.minCellWidth, newWidth / a.cellCount);
+      next = a.copyWith(cellWidth: cw);
+    } else {
+      final count = math.max(1, (newWidth / a.cellWidth).round());
+      // Luôn tính từ giá trị gốc: thu nhỏ rồi kéo ra lại không mất dữ liệu.
+      final values = count <= a.cellCount
+          ? a.values.sublist(0, count)
+          : [...a.values, ...List<String>.filled(count - a.cellCount, '')];
+      next = a.copyWith(values: values);
+    }
+    final current = _elements[i] as ArrayElement;
+    if (current.cellCount == next.cellCount &&
+        current.cellWidth == next.cellWidth) {
+      return;
+    }
+    _elements[i] = next;
+    revision.value++;
+  }
+
+  void endArrayResize() {
+    final i = _resizeIndex;
+    final original = _resizeOriginal;
+    _resizeIndex = null;
+    _resizeOriginal = null;
+    if (i == null || original == null) return;
+    final current = _elements[i];
+    if (identical(current, original)) {
+      notifyListeners();
+      return;
+    }
+    _push(UpdateElementCommand(i, original, current));
   }
 
   // ---------------------------------------------------------------- Tẩy
@@ -367,7 +552,6 @@ class DrawingController extends ChangeNotifier {
       textInput.clear();
       textEdit.value = TextEditSession(
         id: ++_sessionId,
-        index: null,
         x: at.dx,
         // Đặt dòng đầu sao cho điểm bấm nằm giữa dòng.
         y: at.dy - fontSize * ElementRenderer.textLineHeight / 2,
@@ -377,14 +561,49 @@ class DrawingController extends ChangeNotifier {
     }
   }
 
-  /// Xác nhận chữ đang gõ (Esc / bấm ra ngoài). Rỗng → không tạo / xóa chữ cũ.
+  /// Mở ô gõ giá trị cho ô [cell] của Array tại [arrayIndex].
+  void startCellEdit(int arrayIndex, int cell) {
+    if (isEditingText) commitTextEdit();
+    final a = _elements[arrayIndex] as ArrayElement;
+    final value = a.values[cell];
+    textInput.value = TextEditingValue(
+      text: value,
+      selection: TextSelection(baseOffset: 0, extentOffset: value.length),
+    );
+    textEdit.value = TextEditSession(
+      id: ++_sessionId,
+      x: a.x + cell * a.cellWidth,
+      y: a.y,
+      fontSize: a.fontSize,
+      color: a.color,
+      arrayIndex: arrayIndex,
+      cell: cell,
+      boxWidth: a.cellWidth,
+      boxHeight: a.height,
+    );
+  }
+
+  /// Xác nhận chữ đang gõ (Esc / Enter ở ô Array / bấm ra ngoài).
+  /// Chữ rỗng → không tạo / xóa chữ cũ.
   void commitTextEdit() {
     final s = textEdit.value;
     if (s == null) return;
     textEdit.value = null;
     final text = textInput.text;
-    final index = s.index;
 
+    final arrayIndex = s.arrayIndex;
+    final cell = s.cell;
+    if (arrayIndex != null && cell != null) {
+      final a = _elements[arrayIndex] as ArrayElement;
+      final value = text.trim();
+      if (a.values[cell] == value) return;
+      final values = List<String>.of(a.values)..[cell] = value;
+      _execute(
+          UpdateElementCommand(arrayIndex, a, a.copyWith(values: values)));
+      return;
+    }
+
+    final index = s.index;
     if (text.trim().isEmpty) {
       if (index != null) {
         final removed = _elements.removeAt(index);

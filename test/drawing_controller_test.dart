@@ -1,15 +1,21 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noteti/canvas/drawing_controller.dart';
+import 'package:noteti/models/array_element.dart';
 import 'package:noteti/models/shape.dart';
+import 'package:noteti/models/stroke.dart';
 import 'package:noteti/models/stroke_point.dart';
 import 'package:noteti/models/text_node.dart';
 
+/// Kẻ một nét tay ngang (tắt Smart Shape để giữ nguyên là nét tay).
 void _drawLine(DrawingController c, double y) {
+  final smart = c.smartShape;
+  c.smartShape = false;
   c.beginStroke(StrokePoint(0, y), pressureSensitive: false);
   for (var x = 5.0; x <= 100; x += 5) {
     c.extendStroke(StrokePoint(x, y));
   }
   c.endStroke();
+  c.smartShape = smart;
 }
 
 void main() {
@@ -104,6 +110,150 @@ void main() {
       c.endShape();
       expect(c.elements, isEmpty);
       expect(c.canUndo, isFalse);
+      c.dispose();
+    });
+  });
+
+  group('Smart Shape', () {
+    test('Draw & Hold nắn thẳng: Ctrl+Z lần 1 trả lại nét tay gốc', () {
+      final c = DrawingController();
+      c.beginStroke(const StrokePoint(0, 100), pressureSensitive: false);
+      for (var x = 5.0; x <= 200; x += 5) {
+        c.extendStroke(StrokePoint(x, 100 + (x % 10 == 0 ? 1 : -1)));
+      }
+      expect(c.trySnapActiveStroke(), isTrue);
+      c.endStroke();
+      final line = c.elements.single as ShapeElement;
+      expect(line.kind, ShapeKind.line);
+      expect(line.y1, line.y2);
+
+      c.undo();
+      expect(c.elements.single, isA<Stroke>());
+      c.undo();
+      expect(c.elements, isEmpty);
+      c.redo();
+      c.redo();
+      expect(c.elements.single, isA<ShapeElement>());
+      c.dispose();
+    });
+
+    test('nhấc bút là nắn ngay, không cần giữ yên', () {
+      final c = DrawingController();
+      c.beginStroke(const StrokePoint(0, 0), pressureSensitive: false);
+      for (var x = 5.0; x <= 150; x += 5) {
+        c.extendStroke(StrokePoint(x, x * 0.02));
+      }
+      c.endStroke(); // không gọi trySnapActiveStroke
+      expect((c.elements.single as ShapeElement).kind, ShapeKind.line);
+      c.undo();
+      expect(c.elements.single, isA<Stroke>());
+      c.dispose();
+    });
+
+    test('tắt Smart Shape → không nắn, không gộp Array', () {
+      final c = DrawingController()..smartShape = false;
+      c.beginStroke(const StrokePoint(0, 0), pressureSensitive: false);
+      c.extendStroke(const StrokePoint(50, 0));
+      c.extendStroke(const StrokePoint(100, 0));
+      expect(c.trySnapActiveStroke(), isFalse);
+      c.endStroke();
+
+      c.beginShape(ShapeKind.rectangle, const Offset(0, 100));
+      c.updateShape(const Offset(200, 150));
+      c.endShape();
+      c.beginShape(ShapeKind.line, const Offset(100, 95));
+      c.updateShape(const Offset(100, 155));
+      c.endShape();
+      expect(c.elements, hasLength(3));
+      expect(c.elements.whereType<ArrayElement>(), isEmpty);
+      c.dispose();
+    });
+  });
+
+  group('Array', () {
+    DrawingController withArray() {
+      final c = DrawingController();
+      c.beginShape(ShapeKind.rectangle, Offset.zero);
+      c.updateShape(const Offset(200, 50));
+      c.endShape();
+      c.beginShape(ShapeKind.line, const Offset(100, -4));
+      c.updateShape(const Offset(100, 54));
+      c.endShape();
+      return c;
+    }
+
+    test('khung + vạch dọc → 1 Array; Undo tách lại khung và vạch', () {
+      final c = withArray();
+      final a = c.elements.single as ArrayElement;
+      expect(a.cellCount, 2);
+
+      c.undo();
+      expect(c.elements, hasLength(2));
+      expect(c.elements.whereType<ArrayElement>(), isEmpty);
+      c.redo();
+      expect(c.elements.single, isA<ArrayElement>());
+      c.dispose();
+    });
+
+    test('kẻ tay vạch dọc qua Array có sẵn → thêm ô', () {
+      final c = withArray();
+      c.beginStroke(const StrokePoint(50, -3), pressureSensitive: false);
+      for (var y = 2.0; y <= 53; y += 5) {
+        c.extendStroke(StrokePoint(50.5, y));
+      }
+      c.endStroke();
+      expect((c.elements.single as ArrayElement).cellCount, 3);
+      c.dispose();
+    });
+
+    test('kéo cạnh phải: thêm ô; Shift: giãn đều; mỗi lần 1 bước undo', () {
+      final c = withArray(); // 2 ô × 100
+      final i = c.arrayRightEdgeAt(const Offset(201, 25))!;
+      c.beginArrayResize(i);
+      c.resizeArrayTo(const Offset(390, 25));
+      c.endArrayResize();
+      expect((c.elements.single as ArrayElement).cellCount, 4);
+
+      c.beginArrayResize(i);
+      c.resizeArrayTo(const Offset(600, 25), stretch: true);
+      c.endArrayResize();
+      final a = c.elements.single as ArrayElement;
+      expect(a.cellCount, 4);
+      expect(a.cellWidth, 150);
+
+      c.undo();
+      expect((c.elements.single as ArrayElement).cellWidth, 100);
+      c.dispose();
+    });
+
+    test('gõ giá trị vào ô; Undo xóa giá trị', () {
+      final c = withArray();
+      final (index, cell) = c.arrayCellAt(const Offset(150, 25))!;
+      expect(cell, 1);
+      c.startCellEdit(index, cell);
+      c.textInput.text = ' 42 ';
+      c.commitTextEdit();
+      expect((c.elements.single as ArrayElement).values, ['', '42']);
+      c.undo();
+      expect((c.elements.single as ArrayElement).values, ['', '']);
+      c.dispose();
+    });
+
+    test('chạm bút không di chuyển trong ô Array không tạo chấm', () {
+      final c = withArray();
+      c.beginStroke(const StrokePoint(50, 25), pressureSensitive: false);
+      c.endStroke();
+      expect(c.elements, hasLength(1));
+      c.dispose();
+    });
+
+    test('tẩy chạm vạch → xóa cả Array; Undo khôi phục', () {
+      final c = withArray();
+      c.beginErase(const Offset(100, 25));
+      c.endErase();
+      expect(c.elements, isEmpty);
+      c.undo();
+      expect(c.elements.single, isA<ArrayElement>());
       c.dispose();
     });
   });

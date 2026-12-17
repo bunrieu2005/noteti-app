@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import '../models/array_element.dart';
 import '../models/element.dart';
 import '../models/shape.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
+import 'array_recognizer.dart';
 import 'bounds.dart';
 import 'shape_geometry.dart';
 
@@ -77,7 +79,7 @@ bool strokeHitBySegment(Stroke stroke, double ax, double ay, double bx,
 /// Tẩy theo đối tượng cho mọi loại phần tử.
 ///
 /// Luôn lọc bằng bounding box trước, chỉ khi giao mới tính chi tiết.
-/// Hình khối chỉ bị tẩy khi chạm viền; chữ bị tẩy khi chạm khung chữ.
+/// Hình khối & Array chỉ bị tẩy khi chạm viền/vạch; chữ khi chạm khung chữ.
 bool elementHitBySegment(CanvasElement e, double ax, double ay, double bx,
     double by, double radius) {
   final sweep = Bounds.fromSegment(ax, ay, bx, by).inflate(radius);
@@ -90,6 +92,13 @@ bool elementHitBySegment(CanvasElement e, double ax, double ay, double bx,
   if (e is ShapeElement) {
     final reach = radius + e.width / 2;
     for (final outline in shapeOutlines(e)) {
+      if (polylineHitBySegment(outline, ax, ay, bx, by, reach)) return true;
+    }
+    return false;
+  }
+  if (e is ArrayElement) {
+    final reach = radius + e.strokeWidth / 2;
+    for (final outline in arrayOutlines(e)) {
       if (polylineHitBySegment(outline, ax, ay, bx, by, reach)) return true;
     }
     return false;

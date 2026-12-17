@@ -16,11 +16,13 @@ class DrawingCanvas extends StatelessWidget {
     required this.controller,
     required this.palette,
     required this.background,
+    required this.showIndices,
   });
 
   final DrawingController controller;
   final BoardPalette palette;
   final BoardBackground background;
+  final bool showIndices;
 
   @override
   Widget build(BuildContext context) {
@@ -40,8 +42,11 @@ class DrawingCanvas extends StatelessWidget {
           ),
           RepaintBoundary(
             child: CustomPaint(
-              painter:
-                  CommittedPainter(controller: controller, palette: palette),
+              painter: CommittedPainter(
+                controller: controller,
+                palette: palette,
+                showIndices: showIndices,
+              ),
             ),
           ),
           RepaintBoundary(

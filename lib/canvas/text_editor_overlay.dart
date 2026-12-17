@@ -8,8 +8,10 @@ import 'element_renderer.dart';
 
 /// Ô nhập chữ nổi trên canvas, đặt đúng vị trí bảng và co giãn theo zoom.
 ///
-/// Esc hoặc bấm ra ngoài → xác nhận. Phải đặt NGOÀI vùng phím tắt của bảng
-/// để gõ "r", "a"... không bị đổi công cụ.
+/// - Chữ tự do: nhiều dòng; Esc hoặc bấm ra ngoài → xác nhận.
+/// - Ô Array: một dòng, căn giữa ô; Enter / Esc / bấm ra ngoài → xác nhận.
+///
+/// Phải đặt NGOÀI vùng phím tắt của bảng để gõ "r", "a"... không đổi công cụ.
 class TextEditorOverlay extends StatelessWidget {
   const TextEditorOverlay({
     super.key,
@@ -31,21 +33,20 @@ class TextEditorOverlay extends StatelessWidget {
           builder: (context, _) {
             final cam = controller.camera;
             final pos = cam.toScreen(Offset(session.x, session.y));
+            final box = _TextBox(
+              key: ValueKey<int>(session.id),
+              controller: controller,
+              fontSize: session.fontSize,
+              scale: cam.scale,
+              color: palette.ink(session.color),
+              cellSize: session.isCell
+                  ? Size(session.boxWidth * cam.scale,
+                      session.boxHeight * cam.scale)
+                  : null,
+            );
             return Stack(
               clipBehavior: Clip.none,
-              children: [
-                Positioned(
-                  left: pos.dx,
-                  top: pos.dy,
-                  child: _TextBox(
-                    key: ValueKey<int>(session.id),
-                    controller: controller,
-                    fontSize: session.fontSize,
-                    scale: cam.scale,
-                    color: palette.ink(session.color),
-                  ),
-                ),
-              ],
+              children: [Positioned(left: pos.dx, top: pos.dy, child: box)],
             );
           },
         );
@@ -61,12 +62,16 @@ class _TextBox extends StatefulWidget {
     required this.fontSize,
     required this.scale,
     required this.color,
+    this.cellSize,
   });
 
   final DrawingController controller;
   final double fontSize;
   final double scale;
   final Color color;
+
+  /// Kích thước ô Array trên màn hình (null = chữ tự do).
+  final Size? cellSize;
 
   @override
   State<_TextBox> createState() => _TextBoxState();
@@ -102,6 +107,49 @@ class _TextBoxState extends State<_TextBox> {
     final input = widget.controller.textInput;
     final screenFontSize = widget.fontSize * widget.scale;
     final style = ElementRenderer.textStyle(screenFontSize, widget.color);
+    final cell = widget.cellSize;
+
+    final Widget editor;
+    if (cell != null) {
+      editor = SizedBox(
+        width: cell.width,
+        height: cell.height,
+        child: Center(
+          child: TextField(
+            controller: input,
+            focusNode: _focus,
+            maxLines: 1,
+            textAlign: TextAlign.center,
+            style: style,
+            cursorColor: widget.color,
+            decoration: const InputDecoration.collapsed(hintText: ''),
+            onSubmitted: (_) => widget.controller.commitTextEdit(),
+            onTapOutside: (_) => _focus.unfocus(),
+          ),
+        ),
+      );
+    } else {
+      editor = ListenableBuilder(
+        listenable: input,
+        builder: (context, _) {
+          // Ô nhập rộng đúng bằng nội dung + chỗ cho con trỏ.
+          final measured =
+              ElementRenderer.measureText(input.text, screenFontSize);
+          return SizedBox(
+            width: measured.width + screenFontSize,
+            child: TextField(
+              controller: input,
+              focusNode: _focus,
+              maxLines: null,
+              style: style,
+              cursorColor: widget.color,
+              decoration: const InputDecoration.collapsed(hintText: ''),
+              onTapOutside: (_) => _focus.unfocus(),
+            ),
+          );
+        },
+      );
+    }
 
     return MediaQuery.withNoTextScaling(
       child: CallbackShortcuts(
@@ -109,26 +157,7 @@ class _TextBoxState extends State<_TextBox> {
           const SingleActivator(LogicalKeyboardKey.escape):
               widget.controller.commitTextEdit,
         },
-        child: ListenableBuilder(
-          listenable: input,
-          builder: (context, _) {
-            // Ô nhập rộng đúng bằng nội dung + chỗ cho con trỏ.
-            final measured =
-                ElementRenderer.measureText(input.text, screenFontSize);
-            return SizedBox(
-              width: measured.width + screenFontSize,
-              child: TextField(
-                controller: input,
-                focusNode: _focus,
-                maxLines: null,
-                style: style,
-                cursorColor: widget.color,
-                decoration: const InputDecoration.collapsed(hintText: ''),
-                onTapOutside: (_) => _focus.unfocus(),
-              ),
-            );
-          },
-        ),
+        child: editor,
       ),
     );
   }

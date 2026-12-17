@@ -134,6 +134,10 @@ class _BoardScreenState extends State<BoardScreen> {
                     _setTool(DrawingTool.text),
                 const SingleActivator(LogicalKeyboardKey.keyG):
                     settings.cycleBackground,
+                const SingleActivator(LogicalKeyboardKey.keyS): () =>
+                    c.smartShape = !c.smartShape,
+                const SingleActivator(LogicalKeyboardKey.keyI):
+                    settings.toggleIndices,
               },
               child: Focus(
                 focusNode: _boardFocus,
@@ -146,6 +150,7 @@ class _BoardScreenState extends State<BoardScreen> {
                         controller: c,
                         palette: palette,
                         background: settings.background,
+                        showIndices: settings.showIndices,
                       ),
                     ),
                     Positioned(

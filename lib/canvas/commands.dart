@@ -50,6 +50,51 @@ class RemoveElementsCommand implements DrawCommand {
   }
 }
 
+/// Thay nhiều phần tử bằng một phần tử trong 1 bước (nắn nét, gộp Array).
+///
+/// [replacement] được đặt tại vị trí của phần tử [anchor] để giữ thứ tự lớp.
+class ReplaceElementsCommand implements DrawCommand {
+  factory ReplaceElementsCommand.of(
+    List<CanvasElement> elements,
+    Iterable<int> indices,
+    CanvasElement replacement, {
+    required int anchor,
+  }) {
+    // Xóa theo chỉ số giảm dần → mỗi chỉ số vẫn đúng khi phát lại tuần tự.
+    final sorted = indices.toSet().toList()..sort((a, b) => b.compareTo(a));
+    final insertAt = anchor - sorted.where((i) => i < anchor).length;
+    return ReplaceElementsCommand._(
+      [for (final i in sorted) RemovedElement(i, elements[i])],
+      insertAt,
+      replacement,
+    );
+  }
+
+  ReplaceElementsCommand._(
+      List<RemovedElement> removed, this.insertAt, this.replacement)
+      : removed = List<RemovedElement>.unmodifiable(removed);
+
+  final List<RemovedElement> removed;
+  final int insertAt;
+  final CanvasElement replacement;
+
+  @override
+  void apply(List<CanvasElement> elements) {
+    for (final r in removed) {
+      elements.removeAt(r.index);
+    }
+    elements.insert(insertAt, replacement);
+  }
+
+  @override
+  void revert(List<CanvasElement> elements) {
+    elements.removeAt(insertAt);
+    for (final r in removed.reversed) {
+      elements.insert(r.index, r.element);
+    }
+  }
+}
+
 /// Thay một phần tử tại [index] (sửa nội dung chữ, di chuyển chữ...).
 class UpdateElementCommand implements DrawCommand {
   UpdateElementCommand(this.index, this.before, this.after);

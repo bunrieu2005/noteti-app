@@ -2,6 +2,7 @@ import 'package:flutter/painting.dart';
 
 import '../geometry/shape_geometry.dart';
 import '../geometry/smoothing.dart';
+import '../models/array_element.dart';
 import '../models/element.dart';
 import '../models/shape.dart';
 import '../models/stroke.dart';
@@ -51,6 +52,15 @@ class _TextLayout {
   final Color color;
 }
 
+/// Chữ đã layout của một Array (giá trị từng ô + chỉ số).
+class _ArrayLayout {
+  _ArrayLayout(this.color, this.values, this.indices);
+
+  final Color color;
+  final List<TextPainter?> values;
+  final List<TextPainter> indices;
+}
+
 /// Vẽ mọi loại phần tử. Nét vẽ được làm mượt (Catmull-Rom → Bézier bậc 3).
 abstract final class ElementRenderer {
   static const double textLineHeight = 1.3;
@@ -60,11 +70,21 @@ abstract final class ElementRenderer {
       Expando<_RenderedStroke>('stroke-path');
   static final Expando<_TextLayout> _textCache =
       Expando<_TextLayout>('text-layout');
+  static final Expando<_ArrayLayout> _arrayCache =
+      Expando<_ArrayLayout>('array-layout');
 
   static void paintElement(
-      Canvas canvas, CanvasElement e, BoardPalette palette) {
+    Canvas canvas,
+    CanvasElement e,
+    BoardPalette palette, {
+    bool showIndices = false,
+    int? hiddenCell,
+  }) {
     final color = palette.ink(e.color);
-    if (e is Stroke) {
+    if (e is ArrayElement) {
+      paintArray(canvas, e, color,
+          showIndices: showIndices, hiddenCell: hiddenCell);
+    } else if (e is Stroke) {
       final r = _strokeCache[e] ??=
           _buildStroke(e.points, e.width, e.pressureSensitive);
       r.paint(canvas, color);
@@ -115,6 +135,72 @@ abstract final class ElementRenderer {
             paint,
           );
     }
+  }
+
+  /// Array: khung, vạch chia, giá trị căn giữa ô, chỉ số nhỏ bên dưới.
+  static void paintArray(
+    Canvas canvas,
+    ArrayElement a,
+    Color color, {
+    bool showIndices = false,
+    int? hiddenCell,
+  }) {
+    final paint = _outlinePaint(color, a.strokeWidth);
+    canvas.drawRect(Rect.fromLTWH(a.x, a.y, a.width, a.height), paint);
+    for (var i = 1; i < a.cellCount; i++) {
+      final x = a.x + i * a.cellWidth;
+      canvas.drawLine(Offset(x, a.y), Offset(x, a.bottom), paint);
+    }
+
+    var layout = _arrayCache[a];
+    if (layout == null || layout.color != color) {
+      layout = _layoutArray(a, color);
+      _arrayCache[a] = layout;
+    }
+    for (var i = 0; i < a.cellCount; i++) {
+      final cellLeft = a.x + i * a.cellWidth;
+      final value = layout.values[i];
+      if (value != null && i != hiddenCell) {
+        value.paint(
+          canvas,
+          Offset(cellLeft + (a.cellWidth - value.width) / 2,
+              a.y + (a.height - value.height) / 2),
+        );
+      }
+      if (showIndices) {
+        final label = layout.indices[i];
+        label.paint(
+          canvas,
+          Offset(cellLeft + (a.cellWidth - label.width) / 2,
+              a.bottom + a.height * 0.06),
+        );
+      }
+    }
+  }
+
+  static _ArrayLayout _layoutArray(ArrayElement a, Color color) {
+    final maxTextWidth = a.cellWidth * 0.9;
+    final values = <TextPainter?>[
+      for (final v in a.values)
+        if (v.isEmpty)
+          null
+        else
+          () {
+            final tp = _layoutText(v, a.fontSize, color);
+            if (tp.width <= maxTextWidth) return tp;
+            // Giá trị dài → thu nhỏ chữ cho vừa ô.
+            final fitted =
+                _layoutText(v, a.fontSize * maxTextWidth / tp.width, color);
+            tp.dispose();
+            return fitted;
+          }(),
+    ];
+    final indexColor = color.withValues(alpha: color.a * 0.55);
+    final indices = <TextPainter>[
+      for (var i = 0; i < a.cellCount; i++)
+        _layoutText('$i', a.height * 0.25, indexColor),
+    ];
+    return _ArrayLayout(color, values, indices);
   }
 
   static TextStyle textStyle(double fontSize, Color color) =>

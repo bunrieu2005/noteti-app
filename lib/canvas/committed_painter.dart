@@ -8,8 +8,11 @@ import 'element_renderer.dart';
 
 /// Lớp tĩnh: các phần tử đã hoàn tất. Vẽ lại khi danh sách / camera đổi.
 class CommittedPainter extends CustomPainter {
-  CommittedPainter({required this.controller, required this.palette})
-      : super(
+  CommittedPainter({
+    required this.controller,
+    required this.palette,
+    required this.showIndices,
+  }) : super(
           repaint: Listenable.merge(<Listenable>[
             controller.revision,
             controller.camera,
@@ -19,6 +22,7 @@ class CommittedPainter extends CustomPainter {
 
   final DrawingController controller;
   final BoardPalette palette;
+  final bool showIndices;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -27,7 +31,11 @@ class CommittedPainter extends CustomPainter {
     final bottomRight = cam.toWorld(Offset(size.width, size.height));
     final viewport =
         Bounds(topLeft.dx, topLeft.dy, bottomRight.dx, bottomRight.dy);
-    final hidden = controller.editingIndex; // chữ đang sửa do ô nhập hiển thị
+
+    // Phần đang sửa do ô nhập hiển thị → ẩn khỏi lớp tĩnh.
+    final session = controller.textEdit.value;
+    final hiddenText = session?.index;
+    final editingArray = session?.arrayIndex;
 
     canvas
       ..save()
@@ -36,13 +44,21 @@ class CommittedPainter extends CustomPainter {
     final elements = controller.elements;
     for (var i = 0; i < elements.length; i++) {
       final e = elements[i];
-      if (i == hidden || !e.bounds.overlaps(viewport)) continue;
-      ElementRenderer.paintElement(canvas, e, palette);
+      if (i == hiddenText || !e.bounds.overlaps(viewport)) continue;
+      ElementRenderer.paintElement(
+        canvas,
+        e,
+        palette,
+        showIndices: showIndices,
+        hiddenCell: i == editingArray ? session?.cell : null,
+      );
     }
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(CommittedPainter oldDelegate) =>
-      oldDelegate.controller != controller || oldDelegate.palette != palette;
+      oldDelegate.controller != controller ||
+      oldDelegate.palette != palette ||
+      oldDelegate.showIndices != showIndices;
 }
