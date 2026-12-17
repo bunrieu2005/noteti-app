@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noteti/main.dart';
+import 'package:noteti/ui/classic/retro_box.dart';
 import 'package:noteti/ui/eraser_icon.dart';
+import 'package:noteti/ui/theme/themes.dart';
 
 Future<void> _mouseDrag(WidgetTester tester, List<Offset> points) async {
   final g = await tester.startGesture(points.first,
@@ -19,85 +21,222 @@ Future<void> _mouseDrag(WidgetTester tester, List<Offset> points) async {
 IconButton _button(WidgetTester tester, IconData icon) =>
     tester.widget<IconButton>(find.widgetWithIcon(IconButton, icon));
 
+RetroButton _retro(WidgetTester tester, String tooltip) =>
+    tester.widget<RetroButton>(find.ancestor(
+        of: find.byTooltip(tooltip), matching: find.byType(RetroButton)));
+
+const _minimal = NotetiApp(initialTheme: NotetiThemes.minimalLight);
+
 void main() {
-  testWidgets('Thanh công cụ hiện đủ và vẽ được 1 nét', (tester) async {
-    await tester.pumpWidget(const NotetiApp());
+  group('Minimal Light (thanh nổi)', () {
+    testWidgets('Thanh công cụ hiện đủ và vẽ được 1 nét', (tester) async {
+      await tester.pumpWidget(_minimal);
 
-    expect(find.byIcon(Icons.edit), findsOneWidget);
-    expect(find.byType(EraserIcon), findsOneWidget);
-    expect(find.text('100%'), findsOneWidget);
-    expect(_button(tester, Icons.undo).onPressed, isNull);
+      expect(find.byIcon(Icons.edit), findsOneWidget);
+      expect(find.byType(EraserIcon), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+      expect(_button(tester, Icons.undo).onPressed, isNull);
 
-    await _mouseDrag(tester, const [
-      Offset(200, 300),
-      Offset(260, 340),
-      Offset(320, 300),
-    ]);
-    expect(_button(tester, Icons.undo).onPressed, isNotNull);
+      await _mouseDrag(tester, const [
+        Offset(200, 300),
+        Offset(260, 340),
+        Offset(320, 300),
+      ]);
+      expect(_button(tester, Icons.undo).onPressed, isNotNull);
+    });
+
+    testWidgets('Ctrl + cuộn chuột đổi mức zoom', (tester) async {
+      await tester.pumpWidget(_minimal);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      final pointer = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(pointer.hover(const Offset(400, 300)));
+      await tester.sendEventToBinding(
+          pointer.scroll(const Offset(0, -200))); // cuộn lên = phóng to
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(find.text('100%'), findsNothing);
+
+      await tester.tap(find.byType(TextButton)); // reset
+      await tester.pump();
+      expect(find.text('100%'), findsOneWidget);
+    });
+
+    testWidgets('Vẽ khung (R) + vạch dọc (L) → Array; bấm đúp ô để gõ giá trị',
+        (tester) async {
+      await tester.pumpWidget(_minimal);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await _mouseDrag(tester, const [Offset(200, 250), Offset(400, 300)]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await _mouseDrag(tester, const [Offset(300, 245), Offset(300, 305)]);
+
+      // Bấm đúp vào ô thứ 2 (công cụ bút).
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await _mouseDrag(tester, const [Offset(350, 275)]);
+      await tester.pump(const Duration(milliseconds: 50));
+      await _mouseDrag(tester, const [Offset(350, 275)]);
+      await tester.pump(); // post-frame: ô nhập xin focus
+      expect(find.byType(TextField), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '7');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.byType(TextField), findsNothing);
+
+      // Undo lần 1 bỏ giá trị, lần 2 tách Array → vẫn còn thao tác để undo.
+      expect(_button(tester, Icons.undo).onPressed, isNotNull);
+    });
+
+    testWidgets('Gõ chữ không kích hoạt phím tắt; Esc xác nhận',
+        (tester) async {
+      await tester.pumpWidget(_minimal);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pump();
+
+      await _mouseDrag(tester, const [Offset(200, 300)]);
+      await tester.pump(); // post-frame: ô nhập xin focus
+      expect(find.byType(TextField), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'ra');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR); // không được đổi sang chữ nhật
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(_button(tester, Icons.undo).onPressed, isNotNull);
+      // Công cụ Văn bản vẫn được chọn.
+      final textTool = _button(tester, Icons.title);
+      expect(textTool.style?.backgroundColor?.resolve(<WidgetState>{}),
+          isNotNull);
+    });
   });
 
-  testWidgets('Ctrl + cuộn chuột đổi mức zoom', (tester) async {
-    await tester.pumpWidget(const NotetiApp());
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    final pointer = TestPointer(1, PointerDeviceKind.mouse);
-    await tester.sendEventToBinding(pointer.hover(const Offset(400, 300)));
-    await tester.sendEventToBinding(
-        pointer.scroll(const Offset(0, -200))); // cuộn lên = phóng to
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await tester.pump();
-    expect(find.text('100%'), findsNothing);
+  group('Pastel Retro (khung retro, mặc định)', () {
+    testWidgets('Mặc định hiện khung: title, menu, cột công cụ, bảng màu',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
 
-    await tester.tap(find.byType(TextButton)); // reset
-    await tester.pump();
-    expect(find.text('100%'), findsOneWidget);
-  });
+      expect(find.text('noteti'), findsOneWidget);
+      for (final menu in ['File', 'Edit', 'View', 'Theme']) {
+        expect(find.text(menu), findsOneWidget);
+      }
+      for (final label in ['Bút', 'Tẩy', 'Chữ', 'Mũi tên', 'Kéo']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.textContaining('Giữ yên cuối nét'), findsOneWidget);
+      // Bút đang chọn → ô Bút tô màu nhấn.
+      expect(_retro(tester, 'Bút (P)').selected, isTrue);
+    });
 
-  testWidgets('Vẽ khung (R) + vạch dọc (L) → Array; bấm đúp ô để gõ giá trị',
-      (tester) async {
-    await tester.pumpWidget(const NotetiApp());
+    testWidgets('Vẽ nét trong khung canvas → bật được Hoàn tác',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      expect(_retro(tester, 'Hoàn tác (Ctrl+Z)').onPressed, isNull);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
-    await _mouseDrag(tester, const [Offset(200, 250), Offset(400, 300)]);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
-    await _mouseDrag(tester, const [Offset(300, 245), Offset(300, 305)]);
+      await _mouseDrag(tester, const [
+        Offset(300, 250),
+        Offset(360, 300),
+        Offset(420, 260),
+      ]);
+      expect(_retro(tester, 'Hoàn tác (Ctrl+Z)').onPressed, isNotNull);
+    });
 
-    // Bấm đúp vào ô thứ 2 (công cụ bút).
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
-    await _mouseDrag(tester, const [Offset(350, 275)]);
-    await tester.pump(const Duration(milliseconds: 50));
-    await _mouseDrag(tester, const [Offset(350, 275)]);
-    await tester.pump(); // post-frame: ô nhập xin focus
-    expect(find.byType(TextField), findsOneWidget);
+    testWidgets('Canvas lọt trong khung vẫn khớp tọa độ ô nhập chữ',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      await tester.tap(find.text('Chữ'));
+      await tester.pump();
+      expect(find.textContaining('Bấm để gõ chữ'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), '7');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pump();
-    expect(find.byType(TextField), findsNothing);
+      await _mouseDrag(tester, const [Offset(300, 250)]);
+      await tester.pump();
+      final field = find.byType(TextField);
+      expect(field, findsOneWidget);
+      // Ô nhập bắt đầu đúng tại điểm bấm (theo chiều ngang).
+      expect(tester.getTopLeft(field).dx, closeTo(300, 0.5));
 
-    // Undo lần 1 bỏ giá trị, lần 2 tách Array → vẫn còn thao tác để undo.
-    expect(_button(tester, Icons.undo).onPressed, isNotNull);
-  });
+      await tester.enterText(field, 'ra');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byType(TextField), findsNothing);
+      expect(_retro(tester, 'Văn bản (T) — bấm để gõ, kéo để di chuyển')
+          .selected, isTrue);
+    });
 
-  testWidgets('Gõ chữ không kích hoạt phím tắt; Esc xác nhận',
-      (tester) async {
-    await tester.pumpWidget(const NotetiApp());
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
-    await tester.pump();
+    testWidgets('Bấm nút trong khung không làm mất phím tắt', (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      await tester.tap(find.text('Tẩy'));
+      await tester.pump();
+      expect(_retro(tester, 'Tẩy theo nét (E)').selected, isTrue);
 
-    await _mouseDrag(tester, const [Offset(200, 300)]);
-    await tester.pump(); // post-frame: ô nhập xin focus
-    expect(find.byType(TextField), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.pump();
+      expect(_retro(tester, 'Hình chữ nhật (R) — Shift: hình vuông').selected,
+          isTrue);
+      expect(find.textContaining('Shift: hình vuông'), findsOneWidget);
+    });
 
-    await tester.enterText(find.byType(TextField), 'ra');
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyR); // không được đổi sang chữ nhật
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump();
+    testWidgets('Bảng màu và độ dày đổi màu/nét hiện tại', (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      await tester.tap(find.byTooltip('#E53935'));
+      await tester.tap(find.byTooltip('Độ dày 8'));
+      await tester.pump();
+      expect(find.text('Bút · 8px'), findsOneWidget);
+      expect(_retro(tester, 'Độ dày 8').selected, isTrue);
+    });
 
-    expect(find.byType(TextField), findsNothing);
-    expect(_button(tester, Icons.undo).onPressed, isNotNull);
-    // Công cụ Văn bản vẫn được chọn.
-    final textTool = _button(tester, Icons.title);
-    expect(textTool.style?.backgroundColor?.resolve(<WidgetState>{}),
-        isNotNull);
+    testWidgets('Menu Theme chuyển qua lại Pastel Retro ↔ Minimal',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+
+      await tester.tap(find.text('Theme'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Minimal Dark'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('noteti'), findsNothing);
+      expect(find.byIcon(Icons.edit), findsOneWidget); // thanh nổi
+      expect(Theme.of(tester.element(find.byType(Scaffold))).brightness,
+          Brightness.dark);
+      // Phím tắt vẫn chạy sau khi đổi bố cục.
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.pump();
+      expect(_button(tester, Icons.crop_square).style?.backgroundColor
+          ?.resolve(<WidgetState>{}), isNotNull);
+
+      // Font test (Ahem) rộng → thanh nổi cuộn ngang, nút Theme ở cuối.
+      await tester.ensureVisible(find.byTooltip('Theme'));
+      await tester.tap(find.byTooltip('Theme'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.ancestor(
+          of: find.text('Pastel Retro'),
+          matching: find.byWidgetPredicate((w) => w is PopupMenuEntry)));
+      await tester.pumpAndSettle();
+      expect(find.text('noteti'), findsOneWidget);
+      // Công cụ được giữ nguyên khi đổi theme.
+      expect(_retro(tester, 'Hình chữ nhật (R) — Shift: hình vuông').selected,
+          isTrue);
+    });
+
+    testWidgets('Menu Edit → Hoàn tác, sau đó phím tắt vẫn chạy',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      // Hình chữ nhật = đúng 1 bước undo (nét bút có thể bị nắn → 2 bước).
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await _mouseDrag(tester, const [Offset(300, 250), Offset(380, 300)]);
+      expect(_retro(tester, 'Hoàn tác (Ctrl+Z)').onPressed, isNotNull);
+
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hoàn tác'));
+      await tester.pumpAndSettle();
+      expect(_retro(tester, 'Hoàn tác (Ctrl+Z)').onPressed, isNull);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await tester.pump();
+      expect(_retro(tester, 'Hình tròn / elip (O) — Shift: hình tròn').selected,
+          isTrue);
+    });
   });
 }

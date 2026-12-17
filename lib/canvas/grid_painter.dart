@@ -14,7 +14,7 @@ class GridPainter extends CustomPainter {
   }) : super(repaint: camera);
 
   /// Khoảng cách lưới gốc (đơn vị bảng).
-  static const double baseSpacing = 24;
+  static const double baseSpacing = 28;
 
   /// Khoảng cách tối thiểu trên màn hình — zoom nhỏ thì giãn lưới gấp đôi.
   static const double _minScreenSpacing = 12;

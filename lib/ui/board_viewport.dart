@@ -1,0 +1,141 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../canvas/drawing_canvas.dart';
+import '../canvas/drawing_controller.dart';
+import '../canvas/text_editor_overlay.dart';
+import '../storage/file_actions.dart';
+import '../storage/png_exporter.dart';
+import 'app_settings.dart';
+import 'theme/noteti_theme.dart';
+import 'zoom_indicator.dart';
+
+/// Vùng bảng: canvas + ô nhập chữ + phím tắt, chung một hệ tọa độ.
+///
+/// Canvas và ô nhập chữ nằm trong cùng một [Stack] nên dù viewport bị đặt
+/// lọt trong khung retro (lệch khỏi góc màn hình), tọa độ chuột
+/// (`localPosition`) và vị trí ô nhập vẫn khớp nhau.
+class BoardViewport extends StatelessWidget {
+  const BoardViewport({
+    super.key,
+    required this.controller,
+    required this.settings,
+    required this.files,
+    required this.focusNode,
+    required this.theme,
+  });
+
+  final DrawingController controller;
+  final AppSettings settings;
+  final FileActions files;
+  final FocusNode focusNode;
+  final NotetiThemeData theme;
+
+  void _setTool(DrawingTool t) => controller.tool = t;
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.space) {
+      return KeyEventResult.ignored;
+    }
+    controller.spaceHeld = event is! KeyUpEvent;
+    return KeyEventResult.handled;
+  }
+
+  /// Bấm vào bảng sau khi dùng menu → lấy lại focus để phím tắt chạy.
+  void _reclaimFocus(PointerDownEvent _) {
+    if (!focusNode.hasFocus && !controller.isEditingText) {
+      focusNode.requestFocus();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final cam = c.camera;
+    final palette = theme.board;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        cam.viewport = constraints.biggest;
+        return ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CallbackShortcuts(
+                bindings: <ShortcutActivator, VoidCallback>{
+                  const SingleActivator(LogicalKeyboardKey.keyN,
+                      control: true): files.newBoard,
+                  const SingleActivator(LogicalKeyboardKey.keyO,
+                      control: true): files.open,
+                  const SingleActivator(LogicalKeyboardKey.keyS,
+                      control: true): files.save,
+                  const SingleActivator(LogicalKeyboardKey.keyS,
+                      control: true, shift: true): files.saveAs,
+                  const SingleActivator(LogicalKeyboardKey.keyE,
+                          control: true, shift: true):
+                      () => files.exportPng(ExportArea.content),
+                  const SingleActivator(LogicalKeyboardKey.keyZ,
+                      control: true): c.undo,
+                  const SingleActivator(LogicalKeyboardKey.keyY,
+                      control: true): c.redo,
+                  const SingleActivator(LogicalKeyboardKey.keyZ,
+                      control: true, shift: true): c.redo,
+                  const SingleActivator(LogicalKeyboardKey.digit0,
+                      control: true): () => cam.resetZoom(cam.viewportCenter),
+                  const SingleActivator(LogicalKeyboardKey.equal,
+                          control: true):
+                      () => cam.zoomAt(cam.viewportCenter, ZoomIndicator.step),
+                  const SingleActivator(LogicalKeyboardKey.minus,
+                          control: true):
+                      () => cam.zoomAt(
+                          cam.viewportCenter, 1 / ZoomIndicator.step),
+                  const SingleActivator(LogicalKeyboardKey.keyH): () =>
+                      _setTool(DrawingTool.hand),
+                  const SingleActivator(LogicalKeyboardKey.keyP): () =>
+                      _setTool(DrawingTool.pen),
+                  const SingleActivator(LogicalKeyboardKey.keyE): () =>
+                      _setTool(DrawingTool.eraser),
+                  const SingleActivator(LogicalKeyboardKey.keyR): () =>
+                      _setTool(DrawingTool.rectangle),
+                  const SingleActivator(LogicalKeyboardKey.keyO): () =>
+                      _setTool(DrawingTool.ellipse),
+                  const SingleActivator(LogicalKeyboardKey.keyL): () =>
+                      _setTool(DrawingTool.line),
+                  const SingleActivator(LogicalKeyboardKey.keyA): () =>
+                      _setTool(DrawingTool.arrow),
+                  const SingleActivator(LogicalKeyboardKey.keyT): () =>
+                      _setTool(DrawingTool.text),
+                  const SingleActivator(LogicalKeyboardKey.keyG):
+                      settings.cycleBackground,
+                  const SingleActivator(LogicalKeyboardKey.keyS): () =>
+                      c.smartShape = !c.smartShape,
+                  const SingleActivator(LogicalKeyboardKey.keyI):
+                      settings.toggleIndices,
+                },
+                child: Focus(
+                  focusNode: focusNode,
+                  autofocus: true,
+                  onKeyEvent: _onKey,
+                  child: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: _reclaimFocus,
+                    child: ColoredBox(
+                      color: palette.background,
+                      child: DrawingCanvas(
+                        controller: c,
+                        palette: palette,
+                        background: settings.background,
+                        showIndices: settings.showIndices,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Ngoài vùng phím tắt: gõ chữ không kích hoạt đổi công cụ.
+              TextEditorOverlay(controller: c, palette: palette),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

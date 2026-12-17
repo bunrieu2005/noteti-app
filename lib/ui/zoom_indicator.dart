@@ -17,7 +17,7 @@ class ZoomIndicator extends StatelessWidget {
     return ListenableBuilder(
       listenable: camera,
       builder: (context, _) {
-        final center = MediaQuery.sizeOf(context).center(Offset.zero);
+        final center = camera.viewportCenter;
         return Material(
           elevation: 2,
           color: scheme.surface,

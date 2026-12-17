@@ -8,8 +8,10 @@ environment:
 
 # Mốc 1: không dùng package bên thứ ba, chỉ Flutter SDK.
 dependencies:
+  file_picker: ^13.6.3
   flutter:
     sdk: flutter
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:

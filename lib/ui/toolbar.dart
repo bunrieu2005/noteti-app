@@ -1,22 +1,30 @@
 // ignore_for_file: deprecated_member_use
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../canvas/drawing_controller.dart';
+import '../storage/file_actions.dart';
+import '../storage/png_exporter.dart';
 import 'app_settings.dart';
-import 'board_theme.dart';
-import 'eraser_icon.dart';
 import 'pen_options.dart';
+import 'theme/noteti_theme.dart';
+import 'theme/themes.dart';
+import 'tool_specs.dart';
 
-/// Thanh công cụ nổi: công cụ · màu/độ dày · Undo/Redo · nền · Sáng/Tối.
+/// Thanh công cụ nổi (bố cục Floating):
+/// công cụ · màu/độ dày · Undo/Redo · nền · Theme.
 class Toolbar extends StatelessWidget {
-  const Toolbar({super.key, required this.controller, required this.settings});
+  const Toolbar({
+    super.key,
+    required this.controller,
+    required this.settings,
+    required this.files,
+  });
 
   final DrawingController controller;
   final AppSettings settings;
+  final FileActions files;
 
-  static const Map<BoardBackground, (IconData, String)> _backgrounds = {
+  static const Map<BoardBackground, (IconData, String)> backgrounds = {
     BoardBackground.plain: (Icons.check_box_outline_blank, 'Nền: trơn'),
     BoardBackground.dots: (Icons.grain, 'Nền: lưới chấm'),
     BoardBackground.squares: (Icons.grid_on, 'Nền: ô vuông'),
@@ -29,19 +37,23 @@ class Toolbar extends StatelessWidget {
       listenable: Listenable.merge(<Listenable>[controller, settings]),
       builder: (context, _) {
         final c = controller;
-        final (bgIcon, bgLabel) = _backgrounds[settings.background]!;
+        final theme = settings.theme;
+        final (bgIcon, bgLabel) = backgrounds[settings.background]!;
 
-        Widget tool(DrawingTool t, Widget icon, String tooltip) => _ToolButton(
-              icon: icon,
-              tooltip: tooltip,
-              selected: c.tool == t,
-              onPressed: () => c.tool = t,
-            );
+        Widget tool(DrawingTool t) {
+          final spec = ToolSpec.of(t);
+          return _ToolButton(
+            icon: spec.icon(),
+            tooltip: spec.tooltip,
+            selected: c.tool == t,
+            onPressed: () => c.tool = t,
+          );
+        }
 
         return Material(
           elevation: 3,
           color: scheme.surface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: theme.borderRadius,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             // Màn hình hẹp → cuộn ngang thay vì tràn.
@@ -50,27 +62,17 @@ class Toolbar extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  tool(DrawingTool.hand, const Icon(Icons.pan_tool_outlined),
-                      'Kéo bảng (H, giữ Space)'),
-                  tool(DrawingTool.pen, const Icon(Icons.edit), 'Bút (P)'),
-                  tool(DrawingTool.eraser, const EraserIcon(),
-                      'Tẩy theo nét (E)'),
+                  _FileMenu(files: files),
                   const _Separator(),
-                  tool(DrawingTool.rectangle, const Icon(Icons.crop_square),
-                      'Hình chữ nhật (R) — Shift: hình vuông'),
-                  tool(DrawingTool.ellipse, const Icon(Icons.circle_outlined),
-                      'Hình tròn / elip (O) — Shift: hình tròn'),
-                  tool(
-                      DrawingTool.line,
-                      Transform.rotate(
-                        angle: -math.pi / 4,
-                        child: const Icon(Icons.remove),
-                      ),
-                      'Đường thẳng (L) — Shift: bắt góc 45°'),
-                  tool(DrawingTool.arrow, const Icon(Icons.north_east),
-                      'Mũi tên (A) — Shift: bắt góc 45°'),
-                  tool(DrawingTool.text, const Icon(Icons.title),
-                      'Văn bản (T) — bấm để gõ, kéo để di chuyển'),
+                  tool(DrawingTool.hand),
+                  tool(DrawingTool.pen),
+                  tool(DrawingTool.eraser),
+                  const _Separator(),
+                  tool(DrawingTool.rectangle),
+                  tool(DrawingTool.ellipse),
+                  tool(DrawingTool.line),
+                  tool(DrawingTool.arrow),
+                  tool(DrawingTool.text),
                   const _Separator(),
                   _ToolButton(
                     icon: const Icon(Icons.auto_fix_high),
@@ -90,10 +92,7 @@ class Toolbar extends StatelessWidget {
                     onPressed: settings.toggleIndices,
                   ),
                   const _Separator(),
-                  PenOptions(
-                    controller: c,
-                    palette: BoardPalette.of(dark: settings.dark),
-                  ),
+                  PenOptions(controller: c, theme: theme),
                   const _Separator(),
                   IconButton(
                     tooltip: 'Hoàn tác (Ctrl+Z)',
@@ -111,18 +110,114 @@ class Toolbar extends StatelessWidget {
                     icon: Icon(bgIcon),
                     onPressed: settings.cycleBackground,
                   ),
-                  IconButton(
-                    tooltip: settings.dark ? 'Chế độ sáng' : 'Chế độ tối',
-                    icon: Icon(
-                        settings.dark ? Icons.light_mode : Icons.dark_mode),
-                    onPressed: settings.toggleDark,
-                  ),
+                  _ThemePicker(settings: settings),
                 ],
               ),
             ),
           ),
         );
       },
+    );
+  }
+}
+
+enum _FileCommand { newBoard, open, save, saveAs, exportContent, exportView }
+
+/// Menu File: tên file đang mở ở đầu, rồi các lệnh kèm phím tắt.
+class _FileMenu extends StatelessWidget {
+  const _FileMenu({required this.files});
+
+  final FileActions files;
+
+  static const List<(_FileCommand, IconData, String, String)> _items = [
+    (_FileCommand.newBoard, Icons.note_add_outlined, 'Bảng mới', 'Ctrl+N'),
+    (_FileCommand.open, Icons.folder_open_outlined, 'Mở…', 'Ctrl+O'),
+    (_FileCommand.save, Icons.save_outlined, 'Lưu', 'Ctrl+S'),
+    (_FileCommand.saveAs, Icons.save_as_outlined, 'Lưu thành…', 'Ctrl+Shift+S'),
+    (
+      _FileCommand.exportContent,
+      Icons.image_outlined,
+      'Xuất PNG — toàn bộ nội dung',
+      'Ctrl+Shift+E'
+    ),
+    (
+      _FileCommand.exportView,
+      Icons.crop_free,
+      'Xuất PNG — vùng đang nhìn',
+      ''
+    ),
+  ];
+
+  void _run(_FileCommand c) {
+    switch (c) {
+      case _FileCommand.newBoard:
+        files.newBoard();
+      case _FileCommand.open:
+        files.open();
+      case _FileCommand.save:
+        files.save();
+      case _FileCommand.saveAs:
+        files.saveAs();
+      case _FileCommand.exportContent:
+        files.exportPng(ExportArea.content);
+      case _FileCommand.exportView:
+        files.exportPng(ExportArea.viewport);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).textTheme.bodySmall;
+    return PopupMenuButton<_FileCommand>(
+      tooltip: 'File',
+      icon: const Icon(Icons.folder_outlined),
+      onSelected: _run,
+      itemBuilder: (context) => [
+        PopupMenuItem<_FileCommand>(
+          enabled: false,
+          height: 32,
+          child: Text(files.title, style: muted),
+        ),
+        const PopupMenuDivider(),
+        for (final (cmd, icon, label, keys) in _items)
+          PopupMenuItem<_FileCommand>(
+            value: cmd,
+            child: Row(
+              children: [
+                Icon(icon, size: 18),
+                const SizedBox(width: 12),
+                Expanded(child: Text(label)),
+                const SizedBox(width: 16),
+                Text(keys, style: muted),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Nút chọn theme: danh sách lấy từ [NotetiThemes.all].
+class _ThemePicker extends StatelessWidget {
+  const _ThemePicker({required this.settings});
+
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<NotetiThemeData>(
+      tooltip: 'Theme',
+      icon: const Icon(Icons.palette_outlined),
+      initialValue: settings.theme,
+      onSelected: (t) => settings.theme = t,
+      itemBuilder: (context) => [
+        for (final t in NotetiThemes.all)
+          CheckedPopupMenuItem<NotetiThemeData>(
+            value: t,
+            checked: identical(t, settings.theme),
+            child: Text(t.name),
+          ),
+      ],
     );
   }
 }

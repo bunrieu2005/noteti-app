@@ -657,6 +657,28 @@ class DrawingController extends ChangeNotifier {
     _push(UpdateElementCommand(i, original, current));
   }
 
+  // ---------------------------------------------------------- Tài liệu
+
+  /// Thay toàn bộ nội dung bảng (Bảng mới / Mở file). Xóa lịch sử Undo.
+  void loadElements(List<CanvasElement> elements) {
+    textEdit.value = null;
+    active
+      ..clear()
+      ..setDraft(null)
+      ..hideEraser();
+    _shapeStart = null;
+    _shapeKind = null;
+    _erasing = false;
+    _moveIndex = null;
+    _resizeIndex = null;
+    _elements
+      ..clear()
+      ..addAll(elements);
+    _undoStack.clear();
+    _redoStack.clear();
+    _changed();
+  }
+
   // ---------------------------------------------------------- Undo/Redo
 
   void undo() {

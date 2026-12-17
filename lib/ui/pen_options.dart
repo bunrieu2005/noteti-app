@@ -2,18 +2,18 @@
 import 'package:flutter/material.dart';
 
 import '../canvas/drawing_controller.dart';
-import 'board_theme.dart';
+import 'theme/noteti_theme.dart';
 
-/// 4 màu cơ bản + thanh trượt độ dày nét (cũng là cỡ chữ cho chữ mới).
+/// Màu của theme + thanh trượt độ dày nét (cũng là cỡ chữ cho chữ mới).
 class PenOptions extends StatelessWidget {
   const PenOptions({
     super.key,
     required this.controller,
-    required this.palette,
+    required this.theme,
   });
 
   final DrawingController controller;
-  final BoardPalette palette;
+  final NotetiThemeData theme;
 
   @override
   Widget build(BuildContext context) {
@@ -22,9 +22,9 @@ class PenOptions extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final argb in BoardPalette.penColors)
+        for (final argb in theme.swatches)
           _ColorDot(
-            color: palette.ink(argb),
+            color: theme.board.ink(argb),
             selected: usesColor && controller.color == argb,
             onTap: () => controller.color = argb,
           ),
