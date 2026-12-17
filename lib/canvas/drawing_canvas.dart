@@ -3,13 +3,13 @@ import 'package:flutter/widgets.dart';
 import '../ui/app_settings.dart';
 import '../ui/board_theme.dart';
 import 'active_painter.dart';
-import 'committed_painter.dart';
 import 'drawing_controller.dart';
-import 'grid_painter.dart';
 import 'input_router.dart';
+import 'pages_layer.dart';
 
-/// Canvas 3 lớp, mỗi lớp nằm trong RepaintBoundary riêng:
-/// lưới nền · phần tử đã xong (tĩnh) · nét/hình đang vẽ (động).
+/// Canvas nhiều lớp:
+/// mặt bàn · các trang ([PagesLayer] — mỗi trang 2 RepaintBoundary riêng cho
+/// giấy và nét đã xong) · nét/hình đang vẽ (động, RepaintBoundary riêng).
 class DrawingCanvas extends StatelessWidget {
   const DrawingCanvas({
     super.key,
@@ -31,22 +31,13 @@ class DrawingCanvas extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
+          ColoredBox(color: palette.desk),
           RepaintBoundary(
-            child: CustomPaint(
-              painter: GridPainter(
-                camera: controller.camera,
-                background: background,
-                color: palette.grid,
-              ),
-            ),
-          ),
-          RepaintBoundary(
-            child: CustomPaint(
-              painter: CommittedPainter(
-                controller: controller,
-                palette: palette,
-                showIndices: showIndices,
-              ),
+            child: PagesLayer(
+              controller: controller,
+              palette: palette,
+              background: background,
+              showIndices: showIndices,
             ),
           ),
           RepaintBoundary(

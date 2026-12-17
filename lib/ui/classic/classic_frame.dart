@@ -19,7 +19,7 @@ import 'tool_column.dart';
 /// │ cột   │ ┌ canvas (khung chìm) ┐    │
 /// │ công  │ │                     │    │
 /// │ cụ    │ └─────────────────────┘    │
-/// ├ màu đang chọn · độ dày · bảng màu ─┤
+/// ├ màu · độ dày · bảng màu │ [1][2][+] 🗑 ┤
 /// └ status bar: gợi ý theo công cụ ────┘
 /// ```
 ///
@@ -77,7 +77,9 @@ class ClassicFrame extends StatelessWidget {
                 ),
               ),
             ),
-            RepaintBoundary(child: PaletteBar(controller: controller)),
+            RepaintBoundary(
+              child: PaletteBar(controller: controller, files: files),
+            ),
             RepaintBoundary(child: _StatusBar(controller: controller)),
           ],
         ),

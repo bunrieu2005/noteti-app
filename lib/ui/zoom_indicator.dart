@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../canvas/camera.dart';
 
-/// Góc dưới phải: − / mức zoom (bấm để về 100%) / +.
+/// Góc dưới phải: − / mức zoom (100% = vừa trang; bấm để về vừa trang) / +.
 class ZoomIndicator extends StatelessWidget {
   const ZoomIndicator({super.key, required this.camera});
 
@@ -14,10 +14,10 @@ class ZoomIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return ListenableBuilder(
-      listenable: camera,
-      builder: (context, _) {
-        final center = camera.viewportCenter;
+    // Chỉ dựng lại khi % zoom đổi — không theo từng pixel cuộn.
+    return ValueListenableBuilder<int>(
+      valueListenable: camera.zoom,
+      builder: (context, percent, _) {
         return Material(
           elevation: 2,
           color: scheme.surface,
@@ -28,19 +28,19 @@ class ZoomIndicator extends StatelessWidget {
               IconButton(
                 tooltip: 'Thu nhỏ (Ctrl −)',
                 icon: const Icon(Icons.remove, size: 18),
-                onPressed: () => camera.zoomAt(center, 1 / step),
+                onPressed: () => camera.zoomAt(camera.viewportCenter, 1 / step),
               ),
               Tooltip(
-                message: 'Về 100% (Ctrl+0)',
+                message: 'Vừa trang (Ctrl+0)',
                 child: TextButton(
-                  onPressed: () => camera.resetZoom(center),
-                  child: Text('${(camera.scale * 100).round()}%'),
+                  onPressed: () => camera.resetZoom(camera.viewportCenter),
+                  child: Text('$percent%'),
                 ),
               ),
               IconButton(
                 tooltip: 'Phóng to (Ctrl +)',
                 icon: const Icon(Icons.add, size: 18),
-                onPressed: () => camera.zoomAt(center, step),
+                onPressed: () => camera.zoomAt(camera.viewportCenter, step),
               ),
             ],
           ),

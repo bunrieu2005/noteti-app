@@ -23,7 +23,7 @@ class ToolColumn extends StatelessWidget {
       DrawingTool.line,
       DrawingTool.arrow,
     ],
-    [DrawingTool.hand],
+    [DrawingTool.select, DrawingTool.hand],
   ];
 
   final DrawingController controller;

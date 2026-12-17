@@ -1,66 +1,94 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import '../canvas/page_layout.dart';
+import '../geometry/element_transform.dart';
 import '../models/array_element.dart';
 import '../models/element.dart';
+import '../models/image_element.dart';
+import '../models/page_document.dart';
 import '../models/shape.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
 import '../ui/app_settings.dart';
 
-/// Toàn bộ nội dung một bảng: phần tử + cấu hình hiển thị + camera.
+/// Toàn bộ nội dung một cuốn vở: các trang + cấu hình hiển thị.
 ///
-/// Định dạng file (.noteti / .json):
+/// Định dạng file (.noteti / .json), v3:
 /// ```json
-/// { "format": "noteti", "version": 1,
+/// { "format": "noteti", "version": 3,
 ///   "settings": { "theme": "pastel-retro", "background": "dots", "showIndices": true },
-///   "camera": { "x": 0, "y": 0, "scale": 1 },
-///   "elements": [ { "type": "stroke", ... }, ... ] }
+///   "activePage": 0,
+///   "pages": [ { "id": "p…", "elements": [ { "type": "stroke", ... },
+///                { "type": "image", "image": "i…", "x": 0, "y": 0, ... } ] } ],
+///   "images": { "i…": "<base64 PNG/JPEG/WebP>" } }
 /// ```
+/// Dữ liệu ảnh nằm trong bảng "images" dùng chung (mỗi ảnh lưu 1 lần dù được
+/// tham chiếu nhiều chỗ); v2 giống v3 nhưng không có ảnh.
+/// File v1 (bảng vô hạn, chỉ có "elements") được gói vào Trang 1: nội dung
+/// dời về góc trang và thu nhỏ đều nếu lớn hơn khung trang.
 class NotetiDocument {
   const NotetiDocument({
-    required this.elements,
+    required this.pages,
+    this.activePage = 0,
     this.themeId,
     this.background,
     this.showIndices,
-    this.cameraX = 0,
-    this.cameraY = 0,
-    this.cameraScale = 1,
     this.session,
   });
 
-  final List<CanvasElement> elements;
+  /// Luôn có ít nhất 1 trang khi giải mã.
+  final List<PageDocument> pages;
+  final int activePage;
   final String? themeId;
   final BoardBackground? background;
   final bool? showIndices;
-  final double cameraX;
-  final double cameraY;
-  final double cameraScale;
 
   /// Thông tin phiên (chỉ dùng cho bản nháp tự động: file đang mở, dirty...).
   final Map<String, Object?>? session;
 }
 
 const String _format = 'noteti';
-const int currentVersion = 1;
+const int currentVersion = 3;
+
+/// Base64 đã tính của từng mảng bytes ảnh — bản nháp tự động ghi lại liên
+/// tục nên không mã hóa lại ảnh mỗi lần lưu.
+final Expando<String> _base64Cache = Expando<String>('noteti.base64');
+
+String _base64Of(Uint8List bytes) =>
+    _base64Cache[bytes] ??= base64Encode(bytes);
 
 /// Mã hóa thành JSON. Tọa độ làm tròn 2 chữ số thập phân để file nhỏ gọn.
-String encodeDocument(NotetiDocument doc) => jsonEncode(<String, Object?>{
-      'format': _format,
-      'version': currentVersion,
-      'settings': <String, Object?>{
-        if (doc.themeId != null) 'theme': doc.themeId,
-        if (doc.background != null) 'background': doc.background!.name,
-        if (doc.showIndices != null) 'showIndices': doc.showIndices,
-      },
-      'camera': <String, Object?>{
-        'x': _r(doc.cameraX),
-        'y': _r(doc.cameraY),
-        'scale': _r(doc.cameraScale, 1e4),
-      },
-      if (doc.session != null) 'session': doc.session,
-      'elements': [for (final e in doc.elements) _encodeElement(e)],
-    });
+String encodeDocument(NotetiDocument doc) {
+  final images = <String, String>{};
+  for (final p in doc.pages) {
+    for (final e in p.elements) {
+      if (e is ImageElement) {
+        images.putIfAbsent(e.imageId, () => _base64Of(e.bytes));
+      }
+    }
+  }
+  return jsonEncode(<String, Object?>{
+    'format': _format,
+    'version': currentVersion,
+    'settings': <String, Object?>{
+      if (doc.themeId != null) 'theme': doc.themeId,
+      if (doc.background != null) 'background': doc.background!.name,
+      if (doc.showIndices != null) 'showIndices': doc.showIndices,
+    },
+    'activePage': doc.activePage,
+    if (doc.session != null) 'session': doc.session,
+    'pages': [
+      for (final p in doc.pages)
+        <String, Object?>{
+          'id': p.id,
+          'elements': [for (final e in p.elements) _encodeElement(e)],
+        },
+    ],
+    if (images.isNotEmpty) 'images': images,
+  });
+}
 
 /// Giải mã JSON. Ném [FormatException] với thông điệp dễ hiểu nếu file hỏng
 /// hoặc sai định dạng — không bao giờ trả về dữ liệu nửa vời.
@@ -84,24 +112,44 @@ NotetiDocument decodeDocument(String source) {
   final settings = map['settings'] == null
       ? const <String, Object?>{}
       : _asMap(map['settings'], 'settings');
-  final camera = map['camera'] == null
-      ? const <String, Object?>{}
-      : _asMap(map['camera'], 'camera');
-  final rawElements = _list(map, 'elements');
 
-  final elements = <CanvasElement>[];
-  for (var i = 0; i < rawElements.length; i++) {
-    try {
-      elements.add(_decodeElement(_asMap(rawElements[i], 'phần tử')));
-    } on FormatException catch (e) {
-      throw FormatException('phần tử #${i + 1}: ${e.message}');
+  final images = _decodeImages(map);
+
+  final List<PageDocument> pages;
+  if (map.containsKey('pages')) {
+    final rawPages = _list(map, 'pages');
+    pages = <PageDocument>[];
+    final ids = <String>{};
+    for (var p = 0; p < rawPages.length; p++) {
+      final page = _asMap(rawPages[p], 'trang ${p + 1}');
+      final elements =
+          _decodeElements(page, images, prefix: 'trang ${p + 1}, ');
+      // Id thiếu / trùng → cấp id mới, không coi là lỗi.
+      final rawId = page['id'];
+      final id =
+          rawId is String && rawId.isNotEmpty && ids.add(rawId) ? rawId : null;
+      pages.add(PageDocument(id: id, elements: elements));
     }
+    if (pages.isEmpty) pages.add(PageDocument());
+  } else {
+    // v1: bảng vô hạn → gói toàn bộ vào Trang 1.
+    final elements = _decodeElements(map, images);
+    pages = <PageDocument>[
+      PageDocument(
+        elements: fitIntoBox(
+          elements,
+          width: PageLayout.pageWidth,
+          height: PageLayout.pageHeight,
+        ),
+      ),
+    ];
   }
 
   final bgName = settings['background'];
-  final scale = camera['scale'];
+  final active = map['activePage'];
   return NotetiDocument(
-    elements: elements,
+    pages: pages,
+    activePage: active is int ? active.clamp(0, pages.length - 1) : 0,
     themeId: settings['theme'] is String ? settings['theme'] as String : null,
     background: bgName is String
         ? BoardBackground.values.where((b) => b.name == bgName).firstOrNull
@@ -109,13 +157,53 @@ NotetiDocument decodeDocument(String source) {
     showIndices: settings['showIndices'] is bool
         ? settings['showIndices'] as bool
         : null,
-    cameraX: camera['x'] is num ? (camera['x'] as num).toDouble() : 0,
-    cameraY: camera['y'] is num ? (camera['y'] as num).toDouble() : 0,
-    cameraScale: scale is num && scale > 0 ? scale.toDouble() : 1,
     session: map['session'] is Map<String, Object?>
         ? map['session'] as Map<String, Object?>
         : null,
   );
+}
+
+/// Bảng ảnh: id → bytes (mỗi ảnh giải base64 đúng 1 lần, các phần tử cùng
+/// id dùng chung 1 mảng bytes).
+Map<String, Uint8List> _decodeImages(Map<String, Object?> map) {
+  final raw = map['images'];
+  if (raw == null) return const <String, Uint8List>{};
+  final table = _asMap(raw, 'bảng ảnh');
+  final images = <String, Uint8List>{};
+  for (final MapEntry(:key, :value) in table.entries) {
+    if (value is! String) {
+      throw FormatException('dữ liệu ảnh "$key" phải là chữ base64');
+    }
+    try {
+      final bytes = base64Decode(value);
+      // Gắn sẵn base64 gốc → lưu lại không phải mã hóa lại.
+      _base64Cache[bytes] = value;
+      images[key] = bytes;
+    } on FormatException {
+      throw FormatException('dữ liệu ảnh "$key" không phải base64 hợp lệ');
+    }
+  }
+  return images;
+}
+
+List<CanvasElement> _decodeElements(
+    Map<String, Object?> m, Map<String, Uint8List> images,
+    {String prefix = ''}) {
+  final List<Object?> raw;
+  try {
+    raw = _list(m, 'elements');
+  } on FormatException catch (e) {
+    throw FormatException('$prefix${e.message}');
+  }
+  final elements = <CanvasElement>[];
+  for (var i = 0; i < raw.length; i++) {
+    try {
+      elements.add(_decodeElement(_asMap(raw[i], 'phần tử'), images));
+    } on FormatException catch (e) {
+      throw FormatException('${prefix}phần tử #${i + 1}: ${e.message}');
+    }
+  }
+  return elements;
 }
 
 // ------------------------------------------------------------ Phần tử
@@ -174,10 +262,21 @@ Map<String, Object?> _encodeElement(CanvasElement e) {
       'strokeWidth': _r(e.strokeWidth),
     };
   }
+  if (e is ImageElement) {
+    return <String, Object?>{
+      'type': 'image',
+      'image': e.imageId,
+      'x': _r(e.x),
+      'y': _r(e.y),
+      'width': _r(e.width),
+      'height': _r(e.height),
+    };
+  }
   throw ArgumentError('Không hỗ trợ lưu phần tử ${e.runtimeType}');
 }
 
-CanvasElement _decodeElement(Map<String, Object?> m) {
+CanvasElement _decodeElement(
+    Map<String, Object?> m, Map<String, Uint8List> images) {
   final type = m['type'];
   switch (type) {
     case 'stroke':
@@ -239,10 +338,26 @@ CanvasElement _decodeElement(Map<String, Object?> m) {
         height: _positive(m, 'height'),
         values: [
           for (final v in values)
-            v is String ? v : throw const FormatException('giá trị ô phải là chữ'),
+            v is String
+                ? v
+                : throw const FormatException('giá trị ô phải là chữ'),
         ],
         color: _int(m, 'color'),
         strokeWidth: _positive(m, 'strokeWidth'),
+      );
+    case 'image':
+      final id = _str(m, 'image');
+      final bytes = images[id];
+      if (bytes == null) {
+        throw FormatException('thiếu dữ liệu ảnh "$id"');
+      }
+      return ImageElement(
+        imageId: id,
+        bytes: bytes,
+        x: _num(m, 'x'),
+        y: _num(m, 'y'),
+        width: _positive(m, 'width'),
+        height: _positive(m, 'height'),
       );
     default:
       throw FormatException('loại phần tử "$type" không hợp lệ');

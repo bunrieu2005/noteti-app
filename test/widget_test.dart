@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:noteti/main.dart';
 import 'package:noteti/ui/classic/retro_box.dart';
 import 'package:noteti/ui/eraser_icon.dart';
+import 'package:noteti/ui/page_overview.dart';
 import 'package:noteti/ui/theme/themes.dart';
 
 Future<void> _mouseDrag(WidgetTester tester, List<Offset> points) async {
@@ -26,6 +27,12 @@ RetroButton _retro(WidgetTester tester, String tooltip) =>
         of: find.byTooltip(tooltip), matching: find.byType(RetroButton)));
 
 const _minimal = NotetiApp(initialTheme: NotetiThemes.minimalLight);
+
+const _openOverview = 'Tổng quan: xem lưới mọi trang';
+const _closeOverview = 'Đóng Tổng quan, quay lại viết (Esc)';
+
+final _thumbnails = find.byWidgetPredicate(
+    (w) => w is CustomPaint && w.painter is PageThumbnailPainter);
 
 void main() {
   group('Minimal Light (thanh nổi)', () {
@@ -237,6 +244,151 @@ void main() {
       await tester.pump();
       expect(_retro(tester, 'Hình tròn / elip (O) — Shift: hình tròn').selected,
           isTrue);
+    });
+  });
+
+  group('Thanh quản lý trang ở đáy', () {
+    Future<void> tapTooltip(WidgetTester tester, String tooltip) async {
+      await tester.tap(find.byTooltip(tooltip));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> drawRect(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await _mouseDrag(tester, const [Offset(300, 250), Offset(380, 300)]);
+    }
+
+    testWidgets('Thêm trang → chuyển sang trang mới; Undo tách theo trang',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      expect(_retro(tester, 'Trang 1').selected, isTrue);
+      expect(_retro(tester, 'Cần ít nhất 2 trang để xóa').onPressed, isNull);
+
+      await drawRect(tester);
+      expect(_retro(tester, 'Hoàn tác (Ctrl+Z)').onPressed, isNotNull);
+
+      await tapTooltip(tester, 'Thêm trang');
+      expect(_retro(tester, 'Trang 2').selected, isTrue);
+      expect(_retro(tester, 'Trang 1').selected, isFalse);
+      expect(_retro(tester, 'Xóa trang 2').onPressed, isNotNull);
+      // Trang mới → lịch sử Undo riêng, đang rỗng.
+      expect(_retro(tester, 'Hoàn tác (Ctrl+Z)').onPressed, isNull);
+
+      await tapTooltip(tester, 'Trang 1');
+      expect(_retro(tester, 'Trang 1').selected, isTrue);
+      expect(_retro(tester, 'Hoàn tác (Ctrl+Z)').onPressed, isNotNull);
+    });
+
+    testWidgets('Xóa trang trống: không hỏi, xóa ngay', (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      await tapTooltip(tester, 'Thêm trang');
+      await tapTooltip(tester, 'Xóa trang 2');
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byTooltip('Trang 2'), findsNothing);
+      expect(_retro(tester, 'Trang 1').selected, isTrue);
+      expect(_retro(tester, 'Cần ít nhất 2 trang để xóa').onPressed, isNull);
+    });
+
+    testWidgets('Xóa trang có nét: hỏi xác nhận, Hủy thì giữ nguyên',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      await tapTooltip(tester, 'Thêm trang');
+      await drawRect(tester); // vẽ lên trang 2
+
+      await tapTooltip(tester, 'Xóa trang 2');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Trang 2'), findsOneWidget);
+
+      await tapTooltip(tester, 'Xóa trang 2');
+      await tester.tap(find.text('Tiếp tục'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Trang 2'), findsNothing);
+      expect(_retro(tester, 'Trang 1').selected, isTrue);
+    });
+
+    testWidgets('PageUp / PageDown chuyển trang', (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      await tapTooltip(tester, 'Thêm trang');
+      expect(_retro(tester, 'Trang 2').selected, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+      await tester.pumpAndSettle();
+      expect(_retro(tester, 'Trang 1').selected, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageUp); // đã ở trang đầu
+      await tester.pumpAndSettle();
+      expect(_retro(tester, 'Trang 1').selected, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      expect(_retro(tester, 'Trang 2').selected, isTrue);
+    });
+
+    testWidgets('Tổng quan: lưới thumbnail; bấm trang → về Viết đúng trang',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      await tapTooltip(tester, 'Thêm trang');
+      await drawRect(tester); // trang 2 có nét, trang 1 trống
+
+      await tapTooltip(tester, _openOverview);
+      expect(_thumbnails, findsNWidgets(2));
+      expect(find.text('Thêm trang'), findsOneWidget); // ô [+] cuối lưới
+      expect(find.textContaining('Tổng quan —'), findsOneWidget);
+      expect(_retro(tester, _closeOverview).selected, isTrue);
+
+      await tester.tap(find.text('Trang 1'));
+      await tester.pumpAndSettle();
+      expect(_thumbnails, findsNothing);
+      expect(_retro(tester, 'Trang 1').selected, isTrue);
+      // Undo riêng theo trang: trang 1 chưa có thao tác nào.
+      expect(_retro(tester, 'Hoàn tác (Ctrl+Z)').onPressed, isNull);
+
+      // Vẽ được ngay sau khi quay về (tọa độ không lệch).
+      await drawRect(tester);
+      expect(_retro(tester, 'Hoàn tác (Ctrl+Z)').onPressed, isNotNull);
+    });
+
+    testWidgets('Tổng quan: ô [+], rê chuột hiện nút xóa, Esc / nút để thoát',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      await tapTooltip(tester, _openOverview);
+      expect(_thumbnails, findsOneWidget);
+
+      await tester.tap(find.text('Thêm trang'));
+      await tester.pumpAndSettle();
+      expect(_thumbnails, findsNWidgets(2));
+      expect(_retro(tester, 'Trang 2').selected, isTrue); // vẫn ở Tổng quan
+
+      // Chỉ 1 trang → không có nút xóa khi rê chuột; 2 trang → có.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(find.text('Trang 1')));
+      await tester.pump();
+      expect(find.byTooltip('Xóa trang 1'), findsOneWidget);
+      await tester.tap(find.byTooltip('Xóa trang 1')); // trang trống → xóa ngay
+      await tester.pumpAndSettle();
+      expect(_thumbnails, findsOneWidget);
+      expect(find.byTooltip('Xóa trang 1'), findsNothing);
+      await mouse.removePointer();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_thumbnails, findsNothing);
+
+      await tapTooltip(tester, _openOverview);
+      expect(_thumbnails, findsOneWidget);
+      await tapTooltip(tester, _closeOverview);
+      expect(_thumbnails, findsNothing);
+    });
+
+    testWidgets('Minimal: thanh trang nổi góc dưới cũng thêm/chọn được',
+        (tester) async {
+      await tester.pumpWidget(_minimal);
+      expect(_retro(tester, 'Trang 1').selected, isTrue);
+      await tapTooltip(tester, 'Thêm trang');
+      expect(_retro(tester, 'Trang 2').selected, isTrue);
+      await tapTooltip(tester, 'Trang 1');
+      expect(_retro(tester, 'Trang 1').selected, isTrue);
     });
   });
 }

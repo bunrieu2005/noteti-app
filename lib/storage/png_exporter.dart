@@ -4,86 +4,83 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
-import '../canvas/camera.dart';
 import '../canvas/element_renderer.dart';
-import '../canvas/grid_painter.dart';
+import '../canvas/image_cache.dart';
+import '../canvas/page_layout.dart';
+import '../canvas/pages_painter.dart';
+import '../geometry/element_transform.dart';
 import '../models/element.dart';
+import '../models/image_element.dart';
 import '../ui/app_settings.dart';
 import '../ui/board_theme.dart';
 
 enum ExportArea {
-  /// Khung bao trọn mọi phần tử + lề, tỉ lệ 100%.
-  content,
+  /// Đúng khung trang 16:9 (mặc định) — 2560 × 1440 px.
+  page,
 
-  /// Đúng vùng đang nhìn thấy, ở mức zoom hiện tại.
-  viewport,
+  /// Khung bao các nét của trang + lề, cắt trong khung trang.
+  content,
 }
 
-/// Xuất bảng ra PNG bằng PictureRecorder thuần Flutter (không cần package).
+/// Xuất một trang ra PNG bằng PictureRecorder thuần Flutter (không cần package).
 abstract final class PngExporter {
   static const double padding = 32;
   static const double pixelRatio = 2;
 
-  /// Cạnh ảnh tối đa (px) — bảng quá lớn sẽ tự hạ độ phân giải.
-  static const double maxSide = 8192;
-
-  /// Trả về byte PNG, hoặc null nếu không có gì để xuất (bảng trống).
+  /// Trả về byte PNG, hoặc null nếu không có gì để xuất
+  /// (chỉ xảy ra với [ExportArea.content] khi trang trống).
+  ///
+  /// [elements] theo tọa độ trong trang.
   static Future<Uint8List?> export({
     required List<CanvasElement> elements,
-    required Camera camera,
     required BoardPalette palette,
     required BoardBackground background,
     required bool showIndices,
-    ExportArea area = ExportArea.content,
+    ExportArea area = ExportArea.page,
   }) async {
-    // Vùng cần xuất (tọa độ bảng) và tỉ lệ bảng → điểm logic.
-    final Rect world;
-    final double scale;
-    if (area == ExportArea.viewport) {
-      if (camera.viewport.isEmpty) return null;
-      final tl = camera.toWorld(Offset.zero);
-      final br = camera.toWorld(
-          Offset(camera.viewport.width, camera.viewport.height));
-      world = Rect.fromPoints(tl, br);
-      scale = camera.scale;
-    } else {
+    final Rect region;
+    if (area == ExportArea.content) {
       final content = contentBounds(elements);
       if (content == null) return null;
-      world = content.inflate(padding);
-      scale = 1;
+      region = content.inflate(padding).intersect(PageLayout.localPageRect);
+      if (region.isEmpty) return null;
+    } else {
+      region = PageLayout.localPageRect;
     }
 
-    final logical = world.size * scale;
-    final ratio = math.min(pixelRatio,
-        maxSide / math.max(logical.width, logical.height));
-    final width = (logical.width * ratio).ceil();
-    final height = (logical.height * ratio).ceil();
+    final width = (region.width * pixelRatio).ceil();
+    final height = (region.height * pixelRatio).ceil();
     if (width <= 0 || height <= 0) return null;
 
+    final visible = <CanvasElement>[
+      for (final e in elements)
+        if (_overlaps(e, region)) e,
+    ];
+    // Ảnh phải giải mã xong trước khi ghi hình (painter chỉ lấy đồng bộ).
+    await Future.wait([
+      for (final e in visible)
+        if (e is ImageElement) ImageDecodeCache.load(e),
+    ]);
+
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder)..scale(ratio);
+    final canvas = Canvas(recorder)
+      ..scale(pixelRatio)
+      ..translate(-region.left, -region.top)
+      ..clipRect(region);
 
-    // Nền + lưới: camera tạm đặt góc vùng xuất về (0, 0).
-    canvas.drawRect(Offset.zero & logical, Paint()..color = palette.background);
-    final view = Camera()..setView(-world.topLeft * scale, scale);
-    GridPainter(camera: view, background: background, color: palette.grid)
-        .paint(canvas, logical);
-    view.dispose();
-
-    canvas
-      ..translate(-world.left * scale, -world.top * scale)
-      ..scale(scale);
-    for (final e in elements) {
-      final b = e.bounds;
-      if (b.right < world.left ||
-          b.left > world.right ||
-          b.bottom < world.top ||
-          b.top > world.bottom) {
-        continue;
-      }
-      ElementRenderer.paintElement(canvas, e, palette,
-          showIndices: showIndices);
-    }
+    // Nền + lưới khớp góc trang, giống hệt trên màn hình (không bóng/viền).
+    PageSheetPainter.paintPage(
+      canvas,
+      PageLayout.localPageRect,
+      scale: 1,
+      palette: palette,
+      background: background,
+      clip: region,
+      decorate: false,
+    );
+    // Ảnh dưới cùng, rồi nét / hình / Array / chữ — như trên màn hình.
+    ElementRenderer.paintAll(canvas, visible, palette,
+        showIndices: showIndices);
 
     final picture = recorder.endRecording();
     final image = await picture.toImage(width, height);
@@ -96,20 +93,19 @@ abstract final class PngExporter {
     }
   }
 
-  /// Khung bao toàn bộ nội dung (tọa độ bảng), null nếu bảng trống.
+  static bool _overlaps(CanvasElement e, Rect region) {
+    final b = e.bounds;
+    return !(b.right < region.left ||
+        b.left > region.right ||
+        b.bottom < region.top ||
+        b.top > region.bottom);
+  }
+
+  /// Khung bao toàn bộ nội dung (tọa độ trang), null nếu trang trống.
   static Rect? contentBounds(List<CanvasElement> elements) {
-    if (elements.isEmpty) return null;
-    var l = double.infinity;
-    var t = double.infinity;
-    var r = double.negativeInfinity;
-    var b = double.negativeInfinity;
-    for (final e in elements) {
-      final eb = e.bounds;
-      l = math.min(l, eb.left);
-      t = math.min(t, eb.top);
-      r = math.max(r, eb.right);
-      b = math.max(b, eb.bottom);
-    }
-    return Rect.fromLTRB(l, t, r, b);
+    final b = unionBounds(elements);
+    if (b == null) return null;
+    return Rect.fromLTRB(
+        b.left, b.top, math.max(b.right, b.left), math.max(b.bottom, b.top));
   }
 }

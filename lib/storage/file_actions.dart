@@ -1,16 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Offset, Rect;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
 
 import '../canvas/drawing_controller.dart';
+import '../canvas/image_cache.dart';
+import '../canvas/page_layout.dart';
+import '../geometry/image_geometry.dart';
+import '../models/image_element.dart';
+import '../models/page_document.dart';
 import '../ui/app_settings.dart';
 import '../ui/theme/themes.dart';
 import 'document_codec.dart';
 import 'document_store.dart';
+import 'image_importer.dart';
 import 'png_exporter.dart';
 
 /// Hỏi xác nhận (true = tiếp tục).
@@ -59,7 +65,6 @@ class FileActions extends ChangeNotifier {
   /// Lắng nghe thay đổi và khôi phục bản nháp lần trước.
   Future<void> init() async {
     controller.revision.addListener(_onContentChanged);
-    controller.camera.addListener(_scheduleAutosave);
     settings.addListener(_scheduleAutosave);
     try {
       _autosave = await DocumentStore.autosaveFile();
@@ -86,8 +91,10 @@ class FileActions extends ChangeNotifier {
       try {
         await DocumentStore.quarantine(f);
       } catch (_) {}
-      notify('Bản nháp lần trước bị hỏng nên đã được cất sang '
-          '"${DocumentStore.corruptName}".', error: true);
+      notify(
+          'Bản nháp lần trước bị hỏng nên đã được cất sang '
+          '"${DocumentStore.corruptName}".',
+          error: true);
     }
   }
 
@@ -95,7 +102,6 @@ class FileActions extends ChangeNotifier {
   void dispose() {
     _autosaveTimer?.cancel();
     controller.revision.removeListener(_onContentChanged);
-    controller.camera.removeListener(_scheduleAutosave);
     settings.removeListener(_scheduleAutosave);
     super.dispose();
   }
@@ -142,8 +148,8 @@ class FileActions extends ChangeNotifier {
   Future<void> newBoard() => _guard(() async {
         if (!await _confirmDiscard()) return;
         _applying = true;
-        controller.loadElements(const []);
-        controller.camera.setView(Offset.zero, 1);
+        controller.loadPages([PageDocument()]);
+        controller.camera.showPage(0);
         _applying = false;
         _file = null;
         _dirty = false;
@@ -194,54 +200,154 @@ class FileActions extends ChangeNotifier {
   Future<void> _saveAs() async {
     controller.commitTextEdit();
     final bytes = Uint8List.fromList(utf8.encode(encodeDocument(_snapshot())));
-    final uri = await FilePicker.saveFile(
+    final picked = await FilePicker.saveFile(
       dialogTitle: 'Lưu bảng',
       fileName: _suggestedName('noteti'),
+      initialDirectory: await _initialDirectory(),
       bytes: bytes,
       mimeType: 'application/json',
       windowsOptions: const WindowsOptions(saveExtensions: extensions),
     );
-    if (uri == null) return;
+    if (picked == null) return;
+    final uri = await DocumentStore.ensureExtension(picked, extensions);
+    _rememberDirectory(uri);
     _markSaved(uri);
   }
 
-  /// Xuất PNG: toàn bộ nội dung hoặc đúng vùng đang nhìn.
+  /// Xuất PNG trang đang chọn: cả khung trang, hoặc chỉ vùng có nét.
   Future<void> exportPng(ExportArea area) => _guard(() async {
         controller.commitTextEdit();
+        final page = controller.activePageIndex;
         final png = await PngExporter.export(
           elements: controller.elements,
-          camera: controller.camera,
           palette: settings.theme.board,
           background: settings.background,
           showIndices: settings.showIndices,
           area: area,
         );
         if (png == null) {
-          notify('Bảng đang trống — chưa có gì để xuất.');
+          notify('Trang ${page + 1} đang trống — chưa có gì để xuất.');
           return;
         }
-        final uri = await FilePicker.saveFile(
+        final suffix = controller.pageCount > 1 ? '-trang-${page + 1}' : '';
+        // Hộp thoại LƯU (IFileSaveDialog) của Windows: lọc *.png, tự thêm
+        // đuôi .png khi gõ tên không đuôi. (allowedExtensions / type của
+        // saveFile đã bị file_picker 13 bỏ — thay bằng saveExtensions.)
+        final picked = await FilePicker.saveFile(
           dialogTitle: 'Xuất ảnh PNG',
-          fileName: _suggestedName('png'),
+          fileName: _suggestedName('png', suffix: suffix),
+          initialDirectory: await _initialDirectory(),
           bytes: png,
           mimeType: 'image/png',
-          windowsOptions: const WindowsOptions(saveExtensions: <String>['png']),
+          windowsOptions: const WindowsOptions(saveExtensions: _pngExtensions),
         );
-        if (uri != null) notify('Đã xuất "${uri.pathSegments.last}".');
+        if (picked == null) return;
+        // Lưới an toàn: tên vẫn thiếu đuôi (vd gõ "bai.v2") → đổi thành .png.
+        final uri = await DocumentStore.ensureExtension(picked, _pngExtensions);
+        _rememberDirectory(uri);
+        notify('Đã xuất "${uri.pathSegments.last}".');
       });
+
+  static const List<String> _pngExtensions = <String>['png'];
+
+  // ------------------------------------------------------ Ảnh
+
+  /// Ctrl+V: dán ảnh trong clipboard vào giữa vùng đang nhìn của trang
+  /// hiện tại.
+  Future<void> pasteImage() => _guard(() async {
+        final bytes = await ImageImporter.readClipboard();
+        if (bytes == null) {
+          notify('Clipboard chưa có ảnh — chụp màn hình bằng Win+Shift+S '
+              'rồi bấm Ctrl+V.');
+          return;
+        }
+        await _insertImageBytes(bytes, 'ảnh trong clipboard');
+      });
+
+  /// File → Chèn ảnh…: chọn file .png / .jpg / .jpeg / .webp.
+  Future<void> insertImageFile() => _guard(() async {
+        final picked = await FilePicker.pickFile(
+          dialogTitle: 'Chèn ảnh',
+          type: FileType.custom,
+          allowedExtensions: ImageImporter.extensions,
+        );
+        if (picked == null) return;
+        await _insertImageBytes(await picked.readAsBytes(), '"${picked.name}"');
+      });
+
+  Future<void> _insertImageBytes(Uint8List bytes, String what) async {
+    final PreparedImage prepared;
+    try {
+      prepared = await ImageImporter.prepare(bytes);
+    } on FormatException {
+      notify('Không đọc được $what — chỉ hỗ trợ PNG, JPEG, WebP.', error: true);
+      return;
+    }
+    controller.commitTextEdit();
+    controller.overview = false;
+    final page = controller.activePageIndex;
+    final center = _visibleCenterOf(page);
+    final box = placeImage(
+      pixelWidth: prepared.width.toDouble(),
+      pixelHeight: prepared.height.toDouble(),
+      pageWidth: PageLayout.pageWidth,
+      pageHeight: PageLayout.pageHeight,
+      centerX: center.dx,
+      centerY: center.dy,
+    );
+    final id = ImageElement.newImageId();
+    ImageDecodeCache.put(id, prepared.image);
+    controller.insertImage(ImageElement(
+      imageId: id,
+      bytes: prepared.bytes,
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+    ));
+  }
+
+  /// Tâm phần trang [page] đang hiện trên màn hình (tọa độ trang); trang
+  /// khuất hẳn → tâm trang.
+  Offset _visibleCenterOf(int page) {
+    final cam = controller.camera;
+    final pageRect = PageLayout.pageRect(page);
+    final visible = cam.viewport.isEmpty
+        ? Rect.zero
+        : cam.visibleWorld(cam.viewport).intersect(pageRect);
+    final center = visible.width > 0 && visible.height > 0
+        ? visible.center
+        : pageRect.center;
+    return center - PageLayout.origin(page);
+  }
+
+  // ------------------------------------------------------ Trang
+
+  /// Xóa trang [index] (không hoàn tác được) — hỏi trước nếu trang có nét.
+  Future<void> deletePage(int index) async {
+    if (controller.pageCount < 2 || index >= controller.pageCount) return;
+    if (!controller.pages[index].isEmpty &&
+        !await confirm('Xóa trang ${index + 1}? Nội dung trên trang sẽ mất '
+            'và không thể hoàn tác.')) {
+      return;
+    }
+    controller.deletePage(index);
+  }
+
+  Future<void> deleteActivePage() => deletePage(controller.activePageIndex);
 
   // ------------------------------------------------------ Nội bộ
 
   NotetiDocument _snapshot({Map<String, Object?>? session}) {
-    final cam = controller.camera;
     return NotetiDocument(
-      elements: List.of(controller.elements),
+      pages: [
+        for (final p in controller.pages)
+          PageDocument(id: p.id, elements: List.of(p.elements)),
+      ],
+      activePage: controller.activePageIndex,
       themeId: settings.theme.id,
       background: settings.background,
       showIndices: settings.showIndices,
-      cameraX: cam.offset.dx,
-      cameraY: cam.offset.dy,
-      cameraScale: cam.scale,
       session: session,
     );
   }
@@ -249,9 +355,8 @@ class FileActions extends ChangeNotifier {
   void _apply(NotetiDocument doc) {
     _applying = true;
     try {
-      controller.loadElements(doc.elements);
-      controller.camera
-          .setView(Offset(doc.cameraX, doc.cameraY), doc.cameraScale);
+      controller.loadPages(doc.pages, activePage: doc.activePage);
+      controller.camera.showPage(controller.activePageIndex);
       final themeId = doc.themeId;
       if (themeId != null) settings.theme = NotetiThemes.byId(themeId);
       final bg = doc.background;
@@ -272,19 +377,41 @@ class FileActions extends ChangeNotifier {
   }
 
   Future<bool> _confirmDiscard() async {
-    if (!_dirty || controller.elements.isEmpty) return true;
+    if (!_dirty || controller.pages.every((p) => p.isEmpty)) return true;
     return confirm('Bảng hiện tại có thay đổi chưa lưu. '
         'Bỏ các thay đổi đó và tiếp tục?');
   }
 
-  String _suggestedName(String ext) {
+  /// Thư mục lưu / xuất thành công gần nhất (trong phiên).
+  String? _lastDirectory;
+
+  /// Thư mục mở sẵn trong hộp thoại Lưu: lần lưu / xuất trước → thư mục của
+  /// file đang mở → Downloads (xem [DocumentStore.defaultSaveDirectory]).
+  Future<String?> _initialDirectory() async {
+    final last = _lastDirectory;
+    if (last != null && await Directory(last).exists()) return last;
+    final f = _file;
+    if (f != null && f.scheme == 'file') {
+      final dir = File(f.toFilePath()).parent;
+      if (await dir.exists()) return dir.path;
+    }
+    return DocumentStore.defaultSaveDirectory();
+  }
+
+  void _rememberDirectory(Uri uri) {
+    if (uri.scheme == 'file') {
+      _lastDirectory = File(uri.toFilePath()).parent.path;
+    }
+  }
+
+  String _suggestedName(String ext, {String suffix = ''}) {
     final f = _file;
     if (f != null) {
       final name = f.pathSegments.last;
       final dot = name.lastIndexOf('.');
-      return '${dot > 0 ? name.substring(0, dot) : name}.$ext';
+      return '${dot > 0 ? name.substring(0, dot) : name}$suffix.$ext';
     }
-    return 'bang-noteti.$ext';
+    return 'bang-noteti$suffix.$ext';
   }
 
   /// Chạy 1 lệnh File: chặn bấm chồng lệnh, bắt mọi lỗi → thông báo gọn.
@@ -294,7 +421,16 @@ class FileActions extends ChangeNotifier {
     try {
       await action();
     } catch (e) {
-      notify('Thao tác file thất bại: $e', error: true);
+      if (DocumentStore.isAccessDenied(e)) {
+        notify(
+            'Windows không cho noteti ghi vào thư mục này (có thể do '
+            '"Controlled folder access" của Windows Security). Hãy chọn thư '
+            'mục khác như Downloads, hoặc cho phép noteti trong Windows '
+            'Security → Ransomware protection.',
+            error: true);
+      } else {
+        notify('Thao tác file thất bại: $e', error: true);
+      }
     } finally {
       _busy = false;
     }

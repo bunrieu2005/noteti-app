@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noteti/canvas/drawing_controller.dart';
 import 'package:noteti/models/array_element.dart';
+import 'package:noteti/models/page_document.dart';
 import 'package:noteti/models/shape.dart';
 import 'package:noteti/models/stroke.dart';
 import 'package:noteti/models/stroke_point.dart';
@@ -316,6 +317,79 @@ void main() {
 
       c.undo();
       expect(c.elements.single, same(before));
+      c.dispose();
+    });
+  });
+
+  group('Phân trang', () {
+    test('mỗi trang có nội dung và lịch sử Undo/Redo riêng', () {
+      final c = DrawingController();
+      _drawLine(c, 10);
+      _drawLine(c, 20);
+      c.addPage();
+      expect(c.pageCount, 2);
+      expect(c.activePageIndex, 1);
+      expect(c.elements, isEmpty);
+      expect(c.canUndo, isFalse); // trang mới: lịch sử rỗng
+
+      _drawLine(c, 30);
+      c.undo();
+      expect(c.elements, isEmpty);
+      expect(c.pages[0].elements, hasLength(2)); // trang 1 không bị đụng
+
+      c.setActivePage(0);
+      expect(c.canUndo, isTrue);
+      expect(c.canRedo, isFalse);
+      c.undo();
+      expect(c.elements, hasLength(1));
+
+      c.setActivePage(1);
+      expect(c.canRedo, isTrue);
+      c.redo();
+      expect(c.elements, hasLength(1));
+      expect(c.pages[0].elements, hasLength(1));
+      c.dispose();
+    });
+
+    test('không đổi trang khi đang vẽ dở', () {
+      final c = DrawingController()..addPage();
+      c.beginStroke(const StrokePoint(0, 0), pressureSensitive: false);
+      expect(c.setActivePage(0), isFalse);
+      expect(c.activePageIndex, 1);
+      c.endStroke();
+      expect(c.setActivePage(0), isTrue);
+      c.dispose();
+    });
+
+    test('xóa trang: giữ ít nhất 1 trang, trang đang chọn dịch đúng', () {
+      final c = DrawingController()
+        ..addPage()
+        ..addPage();
+      _drawLine(c, 10); // vẽ lên trang 3
+      final third = c.pages[2];
+      c.deletePage(0);
+      expect(c.pageCount, 2);
+      expect(c.activePageIndex, 1);
+      expect(c.pages[c.activePageIndex], same(third));
+
+      c.deletePage(1); // xóa trang đang chọn (cuối) → chọn trang trước
+      expect(c.pageCount, 1);
+      expect(c.activePageIndex, 0);
+
+      c.deletePage(0); // trang cuối cùng: không xóa
+      expect(c.pageCount, 1);
+      c.dispose();
+    });
+
+    test('loadPages thay toàn bộ cuốn vở và chọn đúng trang', () {
+      final c = DrawingController();
+      _drawLine(c, 10);
+      c.loadPages([PageDocument(), PageDocument(), PageDocument()],
+          activePage: 7);
+      expect(c.pageCount, 3);
+      expect(c.activePageIndex, 2);
+      expect(c.elements, isEmpty);
+      expect(c.canUndo, isFalse);
       c.dispose();
     });
   });

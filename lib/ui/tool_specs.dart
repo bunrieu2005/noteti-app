@@ -19,6 +19,10 @@ class ToolSpec {
   final String tooltip;
 
   Widget icon({double? size}) => switch (tool) {
+        DrawingTool.select => Transform.rotate(
+            angle: -math.pi / 2,
+            child: Icon(Icons.near_me_outlined, size: size),
+          ),
         DrawingTool.hand => Icon(Icons.pan_tool_outlined, size: size),
         DrawingTool.pen => Icon(Icons.edit, size: size),
         DrawingTool.eraser => EraserIcon(size: size),
@@ -33,15 +37,16 @@ class ToolSpec {
       };
 
   static const Map<DrawingTool, ToolSpec> _specs = <DrawingTool, ToolSpec>{
+    DrawingTool.select: ToolSpec(DrawingTool.select, 'Chọn',
+        'Chọn ảnh (V) — kéo để di chuyển, kéo góc để đổi cỡ, Delete để xóa'),
     DrawingTool.pen: ToolSpec(DrawingTool.pen, 'Bút', 'Bút (P)'),
-    DrawingTool.eraser:
-        ToolSpec(DrawingTool.eraser, 'Tẩy', 'Tẩy theo nét (E)'),
-    DrawingTool.text: ToolSpec(DrawingTool.text, 'Chữ',
-        'Văn bản (T) — bấm để gõ, kéo để di chuyển'),
+    DrawingTool.eraser: ToolSpec(DrawingTool.eraser, 'Tẩy', 'Tẩy theo nét (E)'),
+    DrawingTool.text: ToolSpec(
+        DrawingTool.text, 'Chữ', 'Văn bản (T) — bấm để gõ, kéo để di chuyển'),
     DrawingTool.rectangle: ToolSpec(DrawingTool.rectangle, 'Chữ nhật',
         'Hình chữ nhật (R) — Shift: hình vuông'),
-    DrawingTool.ellipse: ToolSpec(DrawingTool.ellipse, 'Tròn',
-        'Hình tròn / elip (O) — Shift: hình tròn'),
+    DrawingTool.ellipse: ToolSpec(
+        DrawingTool.ellipse, 'Tròn', 'Hình tròn / elip (O) — Shift: hình tròn'),
     DrawingTool.line: ToolSpec(
         DrawingTool.line, 'Đường', 'Đường thẳng (L) — Shift: bắt góc 45°'),
     DrawingTool.arrow: ToolSpec(
@@ -54,6 +59,7 @@ class ToolSpec {
 
   /// Thứ tự trong cột công cụ của bố cục khung.
   static const List<DrawingTool> columnOrder = <DrawingTool>[
+    DrawingTool.select,
     DrawingTool.pen,
     DrawingTool.eraser,
     DrawingTool.text,
@@ -67,6 +73,9 @@ class ToolSpec {
 
 /// Gợi ý thao tác ngắn theo công cụ đang chọn (status bar).
 String toolHint(DrawingController c) {
+  if (c.overview) {
+    return 'Tổng quan — bấm một trang để mở · Esc hoặc nút Tổng quan để quay lại viết';
+  }
   if (c.isEditingText) {
     return 'Đang gõ chữ — Esc hoặc bấm ra ngoài để xong';
   }
@@ -87,6 +96,8 @@ String toolHint(DrawingController c) {
         ? 'Giữ Shift để bắt góc 45° · Kẻ vạch dọc qua khung chữ nhật để tạo Array'
         : 'Giữ Shift để bắt góc 45°',
     DrawingTool.arrow => 'Giữ Shift để bắt góc 45°',
+    DrawingTool.select =>
+      'Bấm vào ảnh để chọn · Kéo để di chuyển · Kéo góc để đổi cỡ · Delete để xóa · Ctrl+V để dán ảnh',
     DrawingTool.hand =>
       'Kéo để di chuyển bảng · Hoặc giữ Space / chuột giữa · Ctrl + cuộn để zoom',
   };

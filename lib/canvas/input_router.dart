@@ -7,8 +7,23 @@ import 'package:flutter/widgets.dart';
 import '../models/stroke_point.dart';
 import 'drawing_controller.dart';
 import 'hold_detector.dart';
+import 'page_layout.dart';
 
-enum _Action { draw, erase, shape, pan, textPress, textMove, resizeArray }
+enum _Action {
+  draw,
+  erase,
+  shape,
+  pan,
+  textPress,
+  textMove,
+  resizeArray,
+
+  /// Công cụ Chọn bấm vào chỗ trống (chỉ bỏ chọn).
+  select,
+
+  /// Kéo di chuyển / kéo góc đổi cỡ ảnh.
+  imageDrag,
+}
 
 /// Nhận pointer thô qua [Listener], phân nhánh theo thiết bị và công cụ.
 ///
@@ -17,9 +32,13 @@ enum _Action { draw, erase, shape, pan, textPress, textMove, resizeArray }
 /// - invertedStylus (đầu tẩy của bút): luôn là tẩy.
 /// - touch: dùng công cụ khi chưa thấy bút; khi đã thấy bút thì ngón tay chỉ
 ///   kéo bảng (palm rejection).
-/// - Cuộn chuột: Ctrl → zoom quanh con trỏ; thường → pan dọc; Shift → pan ngang.
+/// - Ctrl + cuộn chuột → zoom quanh con trỏ (cuộn thường: [PageScroller]).
 /// - Array: kéo cạnh phải để thêm/giãn ô; bấm đúp vào ô để gõ giá trị.
 /// - Smart Shape: vẽ rồi giữ yên ~400ms → nắn nét (xem [HoldDetector]).
+/// - Ảnh: công cụ Chọn bấm ảnh để chọn, kéo để di chuyển, kéo nút góc để
+///   đổi cỡ. Ảnh ĐANG được chọn (vd. vừa dán) nhận kéo với mọi công cụ; bấm
+///   ra ngoài ảnh → bỏ chọn rồi vẽ bình thường. Ảnh chưa chọn không bao giờ
+///   bị bút / hình / tẩy làm xê dịch.
 class InputRouter extends StatefulWidget {
   const InputRouter({super.key, required this.controller, required this.child});
 
@@ -57,6 +76,7 @@ class _InputRouterState extends State<InputRouter> {
   }
 
   _Action get _toolAction => switch (_c.tool) {
+        DrawingTool.select => _Action.select,
         DrawingTool.hand => _Action.pan,
         DrawingTool.pen => _Action.draw,
         DrawingTool.eraser => _Action.erase,
@@ -97,14 +117,25 @@ class _InputRouterState extends State<InputRouter> {
   static bool _hasPressure(PointerEvent e) =>
       _isPen(e.kind) && e.pressureMax > e.pressureMin;
 
-  Offset _world(PointerEvent e) => _c.camera.toWorld(e.localPosition);
+  /// Tọa độ tài liệu (cả dải trang) của điểm màn hình.
+  Offset _doc(Offset screen) => _c.camera.toWorld(screen);
+
+  /// Tọa độ trong trang đang chọn — hệ tọa độ mà controller dùng.
+  Offset _local(Offset screen) =>
+      _doc(screen) - PageLayout.origin(_c.activePageIndex);
+
+  Offset _world(PointerEvent e) => _local(e.localPosition);
+
+  /// Trang dưới điểm màn hình, null nếu ở mặt bàn / khe giữa các trang.
+  int? _pageAt(Offset screen) => PageLayout.pageAt(_doc(screen), _c.pageCount);
 
   StrokePoint _toPoint(PointerEvent e) {
     final w = _world(e);
     var pressure = 0.5;
     if (_hasPressure(e)) {
-      pressure = ((e.pressure - e.pressureMin) / (e.pressureMax - e.pressureMin))
-          .clamp(0.0, 1.0);
+      pressure =
+          ((e.pressure - e.pressureMin) / (e.pressureMax - e.pressureMin))
+              .clamp(0.0, 1.0);
     }
     return StrokePoint(w.dx, w.dy, pressure);
   }
@@ -128,7 +159,34 @@ class _InputRouterState extends State<InputRouter> {
     }
     var action = _resolve(e);
     if (action == null) return;
+    if (action != _Action.pan) {
+      // Công cụ vẽ chỉ chạy trên trang giấy; bấm vào trang nào thì chọn trang đó.
+      final page = _pageAt(e.localPosition);
+      if (page == null || !_c.setActivePage(page)) return;
+    }
     final world = _world(e);
+
+    if (action != _Action.pan) {
+      final selected = _c.selectedImage;
+      final corner = _c.selectedImageCornerAt(world);
+      if (selected != null &&
+          action != _Action.erase &&
+          (corner != null || _c.selectedImageContains(world))) {
+        // Ảnh đang chọn: nút góc → đổi cỡ, thân ảnh → di chuyển.
+        action = _Action.imageDrag;
+        _c.beginImageDrag(selected, world, corner: corner);
+      } else if (action == _Action.select) {
+        final hit = _c.imageAt(world);
+        if (hit == null) {
+          _c.selectImage(null);
+          return;
+        }
+        action = _Action.imageDrag;
+        _c.beginImageDrag(hit, world);
+      } else if (selected != null) {
+        _c.selectImage(null); // bấm ra ngoài → bỏ chọn, vẽ bình thường
+      }
+    }
 
     if (_canUseArrayGestures(action)) {
       final edge = _c.arrayRightEdgeAt(world);
@@ -163,6 +221,8 @@ class _InputRouterState extends State<InputRouter> {
         _pressedText = _c.textIndexAt(world);
       case _Action.textMove:
       case _Action.resizeArray:
+      case _Action.select:
+      case _Action.imageDrag:
         break;
     }
   }
@@ -185,7 +245,7 @@ class _InputRouterState extends State<InputRouter> {
         if (index != null &&
             (e.localPosition - _downScreen).distance > _tapSlop) {
           _action = _Action.textMove;
-          _c.beginMoveText(index, _c.camera.toWorld(_downScreen));
+          _c.beginMoveText(index, _local(_downScreen));
           _c.moveTextTo(_world(e));
         }
       case _Action.textMove:
@@ -193,6 +253,9 @@ class _InputRouterState extends State<InputRouter> {
       case _Action.resizeArray:
         _c.resizeArrayTo(_world(e),
             stretch: HardwareKeyboard.instance.isShiftPressed);
+      case _Action.imageDrag:
+        _c.dragImageTo(_world(e));
+      case _Action.select:
       case null:
         break;
     }
@@ -210,7 +273,9 @@ class _InputRouterState extends State<InputRouter> {
       case _Action.shape:
         _c.endShape();
       case _Action.pan:
-        _c.panning = false;
+        _c
+          ..panning = false
+          ..followView();
       case _Action.textPress:
         final cell = _pressedText == null ? _c.arrayCellAt(world) : null;
         if (cell != null) {
@@ -222,6 +287,9 @@ class _InputRouterState extends State<InputRouter> {
         _c.endMoveText();
       case _Action.resizeArray:
         _c.endArrayResize();
+      case _Action.imageDrag:
+        _c.endImageDrag();
+      case _Action.select:
       case null:
         break;
     }
@@ -251,7 +319,10 @@ class _InputRouterState extends State<InputRouter> {
         _c.endMoveText();
       case _Action.resizeArray:
         _c.endArrayResize();
+      case _Action.imageDrag:
+        _c.endImageDrag();
       case _Action.textPress:
+      case _Action.select:
       case null:
         break;
     }
@@ -264,24 +335,41 @@ class _InputRouterState extends State<InputRouter> {
     _pressedText = null;
   }
 
-  /// Rê chuột: đổi con trỏ khi nằm trên tay nắm cạnh phải Array.
+  /// Rê chuột: đổi con trỏ khi nằm trên tay nắm cạnh phải Array, trên ảnh
+  /// (di chuyển) hoặc nút góc ảnh (đổi cỡ).
   void _onHover(PointerHoverEvent e) {
     final tool = _c.tool;
-    final usable = tool != DrawingTool.hand && tool != DrawingTool.eraser;
-    _c.hoverResize = usable && _c.arrayRightEdgeAt(_world(e)) != null;
+    // Tay nắm chỉ tính trên trang đang chọn (nơi controller tra cứu).
+    final onActive = _pageAt(e.localPosition) == _c.activePageIndex;
+    final w = _world(e);
+
+    var image = ImageHover.none;
+    if (onActive) {
+      final corner = _c.selectedImageCornerAt(w);
+      if (corner != null) {
+        image = corner.isEven ? ImageHover.resizeNwse : ImageHover.resizeNesw;
+      } else if (_c.selectedImageContains(w) ||
+          (tool == DrawingTool.select && _c.imageAt(w) != null)) {
+        image = ImageHover.move;
+      }
+    }
+    _c.imageHover = image;
+
+    final usable = tool != DrawingTool.hand &&
+        tool != DrawingTool.eraser &&
+        tool != DrawingTool.select;
+    _c.hoverResize = usable &&
+        image == ImageHover.none &&
+        onActive &&
+        _c.arrayRightEdgeAt(w) != null;
   }
 
+  /// Ctrl + bánh xe → zoom quanh con trỏ. Cuộn thường do [PageScroller]
+  /// đảm nhận (có hoạt ảnh mượt).
   void _onSignal(PointerSignalEvent e) {
     if (e is! PointerScrollEvent) return;
-    final keyboard = HardwareKeyboard.instance;
-    final d = e.scrollDelta;
-    if (keyboard.isControlPressed) {
-      _c.camera.zoomAt(e.localPosition, math.exp(-d.dy * 0.0025));
-    } else if (keyboard.isShiftPressed && d.dx == 0) {
-      _c.camera.panBy(Offset(-d.dy, 0));
-    } else {
-      _c.camera.panBy(-d);
-    }
+    if (!HardwareKeyboard.instance.isControlPressed) return;
+    _c.camera.zoomAt(e.localPosition, math.exp(-e.scrollDelta.dy * 0.0025));
   }
 
   // Touchpad chính xác (Precision Touchpad): 2 ngón kéo = pan, chụm = zoom.
@@ -294,13 +382,26 @@ class _InputRouterState extends State<InputRouter> {
     if (ratio != 1) _c.camera.zoomAt(e.localPosition, ratio);
   }
 
+  void _onPanZoomEnd(PointerPanZoomEndEvent e) => _c.followView();
+
   MouseCursor get _cursor {
     if (_c.panning) return SystemMouseCursors.grabbing;
     if (_c.spaceHeld || _c.tool == DrawingTool.hand) {
       return SystemMouseCursors.grab;
     }
+    switch (_c.imageHover) {
+      case ImageHover.move:
+        return SystemMouseCursors.move;
+      case ImageHover.resizeNwse:
+        return SystemMouseCursors.resizeUpLeftDownRight;
+      case ImageHover.resizeNesw:
+        return SystemMouseCursors.resizeUpRightDownLeft;
+      case ImageHover.none:
+        break;
+    }
     if (_c.resizeCursor) return SystemMouseCursors.resizeLeftRight;
     if (_c.tool == DrawingTool.text) return SystemMouseCursors.text;
+    if (_c.tool == DrawingTool.select) return SystemMouseCursors.basic;
     return SystemMouseCursors.precise;
   }
 
@@ -308,8 +409,7 @@ class _InputRouterState extends State<InputRouter> {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _c,
-      builder: (context, child) =>
-          MouseRegion(cursor: _cursor, child: child),
+      builder: (context, child) => MouseRegion(cursor: _cursor, child: child),
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: _onDown,
@@ -320,6 +420,7 @@ class _InputRouterState extends State<InputRouter> {
         onPointerSignal: _onSignal,
         onPointerPanZoomStart: _onPanZoomStart,
         onPointerPanZoomUpdate: _onPanZoomUpdate,
+        onPointerPanZoomEnd: _onPanZoomEnd,
         child: widget.child,
       ),
     );

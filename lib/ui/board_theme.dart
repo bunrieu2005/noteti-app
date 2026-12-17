@@ -1,15 +1,25 @@
-import 'dart:ui' show Color;
+import 'dart:ui' show Color, Offset;
 
 /// Màu của mặt bảng (canvas) — mỗi theme khai báo một bộ.
 ///
 /// Màu nét lưu trong dữ liệu là màu "gốc" (theo nền sáng). Theme nền tối khai
 /// báo [inkMap] để đổi màu mực đen → trắng ngà và làm sáng nhẹ các màu khác.
+///
+/// Cuốn vở: các trang (màu [background]) nằm trên "mặt bàn" [desk], phân cách
+/// bằng viền [pageBorder] và bóng [pageShadow] (đơn vị pixel màn hình).
 class BoardPalette {
   const BoardPalette({
     required this.dark,
     required this.background,
     required this.grid,
     required this.eraserRing,
+    required this.desk,
+    required this.pageLabel,
+    this.pageBorder = const Color(0x00000000),
+    this.pageBorderWidth = 0,
+    this.pageShadow = const Color(0x00000000),
+    this.pageShadowOffset = Offset.zero,
+    this.pageShadowBlur = 0,
     this.inkMap = const <int, int>{},
   });
 
@@ -36,6 +46,15 @@ class BoardPalette {
   final Color background;
   final Color grid;
   final Color eraserRing;
+  final Color desk;
+  final Color pageLabel;
+  final Color pageBorder;
+  final double pageBorderWidth;
+  final Color pageShadow;
+  final Offset pageShadowOffset;
+
+  /// 0 = bóng cứng (kiểu retro).
+  final double pageShadowBlur;
   final Map<int, int> inkMap;
 
   /// Màu hiển thị thực tế của một màu nét đã lưu.

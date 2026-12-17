@@ -5,11 +5,14 @@ import 'package:flutter/widgets.dart';
 
 import '../geometry/array_recognizer.dart';
 import '../geometry/hit_test.dart';
+import '../geometry/image_geometry.dart';
 import '../geometry/point_filter.dart';
 import '../geometry/shape_geometry.dart';
 import '../geometry/shape_recognizer.dart';
 import '../models/array_element.dart';
 import '../models/element.dart';
+import '../models/image_element.dart';
+import '../models/page_document.dart';
 import '../models/shape.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
@@ -17,8 +20,11 @@ import '../models/text_node.dart';
 import 'camera.dart';
 import 'commands.dart';
 import 'element_renderer.dart';
+import 'page_layout.dart';
 
 enum DrawingTool {
+  /// Chọn / kéo / đổi cỡ / xóa ảnh.
+  select,
   hand,
   pen,
   eraser,
@@ -70,8 +76,19 @@ class TextEditSession {
   bool get isCell => arrayIndex != null;
 }
 
-/// Trạng thái lớp động (tọa độ bảng): nét đang vẽ, hình đang kéo,
-/// hình nắn xem trước và con trỏ tẩy.
+/// Yêu cầu cuộn tới trang [page]; mỗi yêu cầu là một object mới để
+/// [ValueNotifier] luôn báo, kể cả khi trùng trang.
+class PageJump {
+  PageJump(this.page);
+
+  final int page;
+}
+
+/// Con trỏ chuột khi rê trên ảnh.
+enum ImageHover { none, move, resizeNwse, resizeNesw }
+
+/// Trạng thái lớp động (tọa độ trong trang đang chọn): nét đang vẽ, hình đang kéo,
+/// hình nắn xem trước, con trỏ tẩy và khung ảnh đang chọn.
 ///
 /// Tách khỏi [DrawingController] để mỗi lần di bút chỉ lớp động vẽ lại.
 class ActiveLayer extends ChangeNotifier {
@@ -93,6 +110,25 @@ class ActiveLayer extends ChangeNotifier {
 
   /// Hình đã nắn đang xem trước (thay cho nét tay khi đang giữ yên).
   ShapeElement? get snapPreview => _snapPreview;
+
+  Rect? _selection;
+
+  /// Khung ảnh đang chọn (viền nét đứt + 4 nút góc), null = không chọn.
+  Rect? get selection => _selection;
+
+  /// Không có gì để vẽ (không nét, hình nháp, hình nắn, vòng tẩy, vùng chọn).
+  bool get isEmpty =>
+      _points.isEmpty &&
+      _draft == null &&
+      _snapPreview == null &&
+      _eraserPosition == null &&
+      _selection == null;
+
+  void setSelection(Rect? rect) {
+    if (rect == _selection) return;
+    _selection = rect;
+    notifyListeners();
+  }
 
   void start(StrokePoint first,
       {required int color,
@@ -144,7 +180,8 @@ class ActiveLayer extends ChangeNotifier {
   }
 }
 
-/// Bộ điều khiển trung tâm của bảng vẽ. Mọi tọa độ nhận vào là tọa độ bảng.
+/// Bộ điều khiển trung tâm của cuốn vở. Mọi tọa độ nhận vào là tọa độ
+/// **trong trang đang chọn** ([activePageIndex]); [InputRouter] lo quy đổi.
 ///
 /// - Bản thân nó notify khi công cụ / màu / độ dày / undo-redo / con trỏ đổi.
 /// - [revision] tăng khi danh sách phần tử đổi → lớp tĩnh vẽ lại.
@@ -159,20 +196,59 @@ class DrawingController extends ChangeNotifier {
   static const double minWidth = 1;
   static const double maxWidth = 24;
 
-  final List<CanvasElement> _elements = <CanvasElement>[];
-  late final List<CanvasElement> elements = UnmodifiableListView(_elements);
+  final List<PageDocument> _pages = <PageDocument>[PageDocument()];
+  late final List<PageDocument> pages = UnmodifiableListView(_pages);
+  int _activePage = 0;
+
+  PageDocument get _page => _pages[_activePage];
+  List<CanvasElement> get _elements => _page.elements;
+  List<DrawCommand> get _undoStack => _page.undoStack;
+  List<DrawCommand> get _redoStack => _page.redoStack;
+
+  /// Phần tử của trang đang chọn (tọa độ trong trang).
+  List<CanvasElement> get elements => UnmodifiableListView(_page.elements);
+
+  /// Trang đang chọn: mọi thao tác vẽ / undo / redo áp lên trang này.
+  int get activePageIndex => _activePage;
+  int get pageCount => _pages.length;
 
   final ValueNotifier<int> revision = ValueNotifier<int>(0);
   final ActiveLayer active = ActiveLayer();
   final Camera camera = Camera();
 
-  /// Phiên gõ chữ hiện tại (null = không gõ).
+  bool _overview = false;
+
+  /// Chế độ Tổng quan: vùng canvas hiện lưới thu nhỏ mọi trang thay cho
+  /// trang đang viết. Tắt → Chế độ Viết (cuộn dọc).
+  bool get overview => _overview;
+
+  set overview(bool value) {
+    if (_overview == value) return;
+    if (value) {
+      if (isEditingText) commitTextEdit();
+      if (_busy) return;
+    } else {
+      _revealActivePage();
+    }
+    _overview = value;
+    notifyListeners();
+  }
+
+  /// Về Chế độ Viết: trang đang chọn không nằm giữa khung (vd. vừa xóa / thêm
+  /// trang trong Tổng quan) → hiện ngay trang đó. Đang ở đúng trang thì giữ
+  /// nguyên chỗ đang viết.
+  void _revealActivePage() {
+    if (camera.viewport.isEmpty) return;
+    final center = camera.toWorld(camera.viewportCenter);
+    if (PageLayout.nearestPage(center.dy, _pages.length) != _activePage) {
+      camera.scrollToPage(_activePage);
+    }
+  }
+
+  /// Phiên gõ chữ hiện tại (null = không gõ), tọa độ trong trang đang chọn.
   final ValueNotifier<TextEditSession?> textEdit =
       ValueNotifier<TextEditSession?>(null);
   final TextEditingController textInput = TextEditingController();
-
-  final List<DrawCommand> _undoStack = <DrawCommand>[];
-  final List<DrawCommand> _redoStack = <DrawCommand>[];
 
   DrawingTool _tool = DrawingTool.pen;
   int _color = 0xFF1F1F1F;
@@ -206,6 +282,8 @@ class DrawingController extends ChangeNotifier {
   set tool(DrawingTool value) {
     if (_tool == value) return;
     _tool = value;
+    // Đổi sang công cụ vẽ → bỏ chọn ảnh (vẽ đè lên ảnh không kéo lệch ảnh).
+    if (value != DrawingTool.select) _setSelectedImage(null);
     notifyListeners();
   }
 
@@ -248,12 +326,28 @@ class DrawingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  ImageHover _imageHover = ImageHover.none;
+
+  /// Con trỏ đang ở trên ảnh / nút góc (đổi hình con trỏ chuột).
+  ImageHover get imageHover =>
+      _dragImage != null && _dragCorner == null ? ImageHover.move : _imageHover;
+
+  set imageHover(ImageHover value) {
+    if (_imageHover == value) return;
+    _imageHover = value;
+    notifyListeners();
+  }
+
+  /// Đang có thao tác dở (vẽ, kéo, gõ chữ...) — không được đổi trang.
+  bool get busy => _busy;
+
   bool get _busy =>
       active.points.isNotEmpty ||
       _shapeStart != null ||
       _erasing ||
       _moveIndex != null ||
       _resizeIndex != null ||
+      _dragImage != null ||
       isEditingText;
 
   // ---------------------------------------------------------------- Bút
@@ -366,10 +460,10 @@ class DrawingController extends ChangeNotifier {
     final minSize = 3 / camera.scale;
     final w = (draft.x2 - draft.x1).abs();
     final h = (draft.y2 - draft.y1).abs();
-    final tooSmall = draft.kind == ShapeKind.line ||
-            draft.kind == ShapeKind.arrow
-        ? w < minSize && h < minSize
-        : w < minSize || h < minSize;
+    final tooSmall =
+        draft.kind == ShapeKind.line || draft.kind == ShapeKind.arrow
+            ? w < minSize && h < minSize
+            : w < minSize || h < minSize;
     if (tooSmall) return;
     _execute(AddElementCommand(draft));
     if (_smartShape) _tryMergeArray(_elements.length - 1);
@@ -598,8 +692,7 @@ class DrawingController extends ChangeNotifier {
       final value = text.trim();
       if (a.values[cell] == value) return;
       final values = List<String>.of(a.values)..[cell] = value;
-      _execute(
-          UpdateElementCommand(arrayIndex, a, a.copyWith(values: values)));
+      _execute(UpdateElementCommand(arrayIndex, a, a.copyWith(values: values)));
       return;
     }
 
@@ -642,7 +735,8 @@ class DrawingController extends ChangeNotifier {
     final original = _moveOriginal;
     if (i == null || original == null) return;
     final d = world - _moveStart;
-    _elements[i] = original.copyWith(x: original.x + d.dx, y: original.y + d.dy);
+    _elements[i] =
+        original.copyWith(x: original.x + d.dx, y: original.y + d.dy);
     revision.value++;
   }
 
@@ -657,10 +751,221 @@ class DrawingController extends ChangeNotifier {
     _push(UpdateElementCommand(i, original, current));
   }
 
+  // ---------------------------------------------------------------- Ảnh
+
+  /// Vùng bắt nút kéo góc ảnh (pixel màn hình).
+  static const double imageHandleTolerance = 8;
+
+  int? _selectedImage;
+  int? _dragImage;
+  ImageElement? _dragOriginal;
+  int? _dragCorner;
+  Offset _dragStart = Offset.zero;
+
+  /// Chỉ số ảnh đang chọn trên trang đang chọn, hoặc null.
+  int? get selectedImage {
+    final i = _selectedImage;
+    if (i == null || i >= _elements.length || _elements[i] is! ImageElement) {
+      return null;
+    }
+    return i;
+  }
+
+  ImageElement? get _selectedImageElement {
+    final i = selectedImage;
+    return i == null ? null : _elements[i] as ImageElement;
+  }
+
+  /// Chọn ảnh tại [index] (null = bỏ chọn).
+  void selectImage(int? index) {
+    if (index != null &&
+        (index < 0 ||
+            index >= _elements.length ||
+            _elements[index] is! ImageElement)) {
+      index = null;
+    }
+    if (index == _selectedImage) return;
+    _setSelectedImage(index);
+    notifyListeners();
+  }
+
+  void _setSelectedImage(int? index) {
+    _selectedImage = index;
+    _syncSelection();
+  }
+
+  /// Cập nhật khung chọn trên lớp động theo ảnh đang chọn.
+  void _syncSelection() {
+    final e = _selectedImageElement;
+    active.setSelection(
+        e == null ? null : Rect.fromLTWH(e.x, e.y, e.width, e.height));
+  }
+
+  /// Ảnh trên cùng chứa điểm [p], hoặc null.
+  int? imageAt(Offset p) {
+    for (var i = _elements.length - 1; i >= 0; i--) {
+      final e = _elements[i];
+      if (e is ImageElement && e.contains(p.dx, p.dy)) return i;
+    }
+    return null;
+  }
+
+  /// Nút góc (0..3) của ảnh đang chọn dưới điểm [p], hoặc null.
+  int? selectedImageCornerAt(Offset p) {
+    final e = _selectedImageElement;
+    if (e == null) return null;
+    return cornerAt((x: e.x, y: e.y, width: e.width, height: e.height), p.dx,
+        p.dy, imageHandleTolerance / camera.scale);
+  }
+
+  /// Điểm [p] nằm trên ảnh đang chọn.
+  bool selectedImageContains(Offset p) =>
+      _selectedImageElement?.contains(p.dx, p.dy) ?? false;
+
+  /// Chèn ảnh vào trang đang chọn (1 bước Undo) và chọn luôn ảnh đó để chỉnh
+  /// vị trí / cỡ ngay; công cụ hiện tại giữ nguyên.
+  void insertImage(ImageElement image) {
+    if (isEditingText) commitTextEdit();
+    if (_busy) return;
+    _execute(AddElementCommand(image));
+    selectImage(_elements.length - 1);
+  }
+
+  /// Bắt đầu kéo ảnh [index]: di chuyển, hoặc đổi cỡ nếu có [corner].
+  void beginImageDrag(int index, Offset start, {int? corner}) {
+    final e = _elements[index];
+    if (e is! ImageElement) return;
+    _dragImage = index;
+    _dragOriginal = e;
+    _dragStart = start;
+    _dragCorner = corner;
+    _setSelectedImage(index);
+    notifyListeners();
+  }
+
+  void dragImageTo(Offset p) {
+    final i = _dragImage;
+    final o = _dragOriginal;
+    if (i == null || o == null) return;
+    final corner = _dragCorner;
+    final ImageElement next;
+    if (corner == null) {
+      final d = p - _dragStart;
+      next = o.copyWith(x: o.x + d.dx, y: o.y + d.dy);
+    } else {
+      final r = resizeKeepingAspect(
+        (x: o.x, y: o.y, width: o.width, height: o.height),
+        corner,
+        p.dx,
+        p.dy,
+        minSide: ImageElement.minSide,
+      );
+      next = o.copyWith(x: r.x, y: r.y, width: r.width, height: r.height);
+    }
+    _elements[i] = next;
+    revision.value++;
+    _syncSelection();
+  }
+
+  /// Thả chuột: 1 bước Undo cho cả lượt kéo (không đổi gì → không ghi).
+  void endImageDrag() {
+    final i = _dragImage;
+    final original = _dragOriginal;
+    _dragImage = null;
+    _dragOriginal = null;
+    _dragCorner = null;
+    if (i == null || original == null) return;
+    final current = _elements[i];
+    if (identical(current, original)) {
+      notifyListeners();
+      return;
+    }
+    _push(UpdateElementCommand(i, original, current));
+  }
+
+  /// Xóa ảnh đang chọn (Delete) — 1 bước Undo.
+  bool deleteSelectedImage() {
+    final i = selectedImage;
+    if (i == null || _busy) return false;
+    final removed = _elements.removeAt(i);
+    _setSelectedImage(null);
+    _push(RemoveElementsCommand([RemovedElement(i, removed)]));
+    return true;
+  }
+
+  // ---------------------------------------------------------- Trang
+
+  /// Chọn trang [index]. Bỏ qua khi đang có thao tác dở.
+  bool setActivePage(int index) {
+    if (index < 0 || index >= _pages.length) return false;
+    if (index == _activePage) return true;
+    if (_busy) return false;
+    _activePage = index;
+    _setSelectedImage(null);
+    notifyListeners();
+    return true;
+  }
+
+  /// Khi người dùng cuộn: trang đang chọn đi theo trang ở giữa khung nhìn.
+  void followView() {
+    if (_overview || _busy || camera.viewport.isEmpty) return;
+    final center = camera.toWorld(camera.viewportCenter);
+    setActivePage(PageLayout.nearestPage(center.dy, _pages.length));
+  }
+
+  /// Yêu cầu cuộn (có hoạt ảnh) tới một trang — [PageScroller] thực hiện.
+  final ValueNotifier<PageJump?> pageJump = ValueNotifier<PageJump?>(null);
+
+  /// Chọn trang [index] và đưa canvas tới nó (thanh trang ở đáy, PageUp /
+  /// PageDown). Đang ở Tổng quan → đóng Tổng quan, hiện thẳng trang đó;
+  /// đang viết → cuộn mượt tới.
+  bool goToPage(int index) {
+    if (isEditingText) commitTextEdit();
+    if (!setActivePage(index)) return false;
+    if (_overview) {
+      _overview = false;
+      camera.scrollToPage(index);
+      notifyListeners();
+    } else {
+      pageJump.value = PageJump(index);
+    }
+    return true;
+  }
+
+  /// Trang trước / trang sau (PageUp / PageDown).
+  void previousPage() => goToPage(_activePage - 1);
+  void nextPage() => goToPage(_activePage + 1);
+
+  /// Thêm trang trắng sau trang cuối, chọn nó và cuộn tới.
+  void addPage() {
+    if (isEditingText) commitTextEdit();
+    if (_busy) return;
+    _pages.add(PageDocument());
+    _activePage = _pages.length - 1;
+    camera.pageCount = _pages.length;
+    pageJump.value = PageJump(_activePage);
+    _changed();
+  }
+
+  /// Xóa trang [index] (không undo được). Luôn giữ lại ít nhất 1 trang.
+  void deletePage(int index) {
+    if (_pages.length < 2 || index < 0 || index >= _pages.length) return;
+    if (isEditingText) commitTextEdit();
+    if (_busy) return;
+    _pages.removeAt(index);
+    if (_activePage > index || _activePage >= _pages.length) {
+      _activePage = math.max(0, _activePage - 1);
+    }
+    camera.pageCount = _pages.length;
+    _setSelectedImage(null);
+    _changed();
+  }
+
   // ---------------------------------------------------------- Tài liệu
 
-  /// Thay toàn bộ nội dung bảng (Bảng mới / Mở file). Xóa lịch sử Undo.
-  void loadElements(List<CanvasElement> elements) {
+  /// Thay toàn bộ cuốn vở (Bảng mới / Mở file). Lịch sử Undo đi theo
+  /// từng [PageDocument] (trang mới tạo → lịch sử rỗng).
+  void loadPages(List<PageDocument> pages, {int activePage = 0}) {
     textEdit.value = null;
     active
       ..clear()
@@ -671,13 +976,20 @@ class DrawingController extends ChangeNotifier {
     _erasing = false;
     _moveIndex = null;
     _resizeIndex = null;
-    _elements
+    _dragImage = null;
+    _dragOriginal = null;
+    _setSelectedImage(null);
+    _pages
       ..clear()
-      ..addAll(elements);
-    _undoStack.clear();
-    _redoStack.clear();
+      ..addAll(pages.isEmpty ? [PageDocument()] : pages);
+    _activePage = activePage.clamp(0, _pages.length - 1);
+    camera.pageCount = _pages.length;
     _changed();
   }
+
+  /// Thay nội dung bằng một trang duy nhất chứa [elements].
+  void loadElements(List<CanvasElement> elements) =>
+      loadPages([PageDocument(elements: List.of(elements))]);
 
   // ---------------------------------------------------------- Undo/Redo
 
@@ -685,6 +997,7 @@ class DrawingController extends ChangeNotifier {
     if (_busy || _undoStack.isEmpty) return;
     final cmd = _undoStack.removeLast()..revert(_elements);
     _redoStack.add(cmd);
+    _setSelectedImage(null); // chỉ số có thể đã đổi
     _changed();
   }
 
@@ -692,6 +1005,7 @@ class DrawingController extends ChangeNotifier {
     if (_busy || _redoStack.isEmpty) return;
     final cmd = _redoStack.removeLast()..apply(_elements);
     _undoStack.add(cmd);
+    _setSelectedImage(null);
     _changed();
   }
 
@@ -716,6 +1030,7 @@ class DrawingController extends ChangeNotifier {
   void dispose() {
     active.dispose();
     camera.dispose();
+    pageJump.dispose();
     revision.dispose();
     textEdit.dispose();
     textInput.dispose();

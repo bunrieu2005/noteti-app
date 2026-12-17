@@ -1,13 +1,18 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../canvas/drawing_controller.dart';
+import '../../storage/file_actions.dart';
+import '../page_bar.dart';
 import '../theme/noteti_theme.dart';
 import 'retro_box.dart';
 
-/// Thanh dưới: màu đang chọn · độ dày nét · lưới bảng màu 2 hàng.
+/// Thanh dưới: màu đang chọn · độ dày nét · lưới bảng màu 2 hàng │ thanh
+/// quản lý trang ([PageBar]).
 class PaletteBar extends StatelessWidget {
-  const PaletteBar({super.key, required this.controller});
+  const PaletteBar({super.key, required this.controller, required this.files});
 
   static const double cell = 22;
   static const double gap = 3;
@@ -15,14 +20,54 @@ class PaletteBar extends StatelessWidget {
   /// Các mức độ dày nhanh (cũng là cỡ chữ cho chữ mới).
   static const List<double> widths = <double>[1, 2, 3, 5, 8, 12];
 
+  /// Bề rộng phần không cuộn của thanh trang (nhãn, [+], xóa, Tổng quan)
+  /// + vạch ngăn.
+  static const double _pageControlsWidth = 245;
+
   final DrawingController controller;
+  final FileActions files;
+
+  /// Bề rộng tự nhiên của phần bảng màu (khớp bố cục trong [build]).
+  static double _paletteWidth(int swatchCount) {
+    const current = cell * 2 + gap;
+    const widthGrid = 3 * (30 + gap);
+    final swatchGrid = (swatchCount / 2).ceil() * (cell + gap);
+    return current + 8 + widthGrid + 12 + swatchGrid;
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = NotetiThemeData.of(context);
     return RetroBar(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: SingleChildScrollView(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Số trang dùng phần còn lại; màn hẹp thì bảng màu cuộn ngang.
+          final listMax = math.max(
+            96.0,
+            constraints.maxWidth -
+                _paletteWidth(t.swatches.length) -
+                _pageControlsWidth,
+          );
+          return Row(
+            children: [
+              Flexible(child: _palette(t)),
+              Container(
+                width: 1,
+                height: cell * 2 + gap,
+                margin: const EdgeInsets.symmetric(horizontal: 10),
+                color: t.border.withValues(alpha: 0.6),
+              ),
+              PageBar(files: files, maxListWidth: listMax),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _palette(NotetiThemeData t) {
+    return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: ListenableBuilder(
           listenable: controller,
@@ -57,8 +102,7 @@ class PaletteBar extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 
   /// Xếp [children] thành 2 hàng, mỗi hàng [columns] ô.

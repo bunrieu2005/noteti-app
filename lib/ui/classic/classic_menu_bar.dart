@@ -102,21 +102,55 @@ class ClassicMenuBar extends StatelessWidget {
                             ),
                             const Divider(height: 6),
                             MenuItemButton(
+                              leadingIcon: const Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                  size: 16),
+                              onPressed: _run(files.insertImageFile),
+                              child: const Text('Chèn ảnh…'),
+                            ),
+                            MenuItemButton(
+                              leadingIcon: const Icon(
+                                  Icons.content_paste_outlined,
+                                  size: 16),
+                              shortcut: const SingleActivator(
+                                  LogicalKeyboardKey.keyV,
+                                  control: true),
+                              onPressed: _run(files.pasteImage),
+                              child: const Text('Dán ảnh'),
+                            ),
+                            const Divider(height: 6),
+                            MenuItemButton(
+                              leadingIcon:
+                                  const Icon(Icons.note_add_outlined, size: 16),
+                              onPressed: _run(c.addPage),
+                              child: const Text('Thêm trang'),
+                            ),
+                            MenuItemButton(
+                              leadingIcon:
+                                  const Icon(Icons.delete_outline, size: 16),
+                              onPressed: c.pageCount >= 2
+                                  ? _run(files.deleteActivePage)
+                                  : null,
+                              child: const Text('Xóa trang hiện tại'),
+                            ),
+                            const Divider(height: 6),
+                            MenuItemButton(
                               leadingIcon:
                                   const Icon(Icons.image_outlined, size: 16),
                               shortcut: const SingleActivator(
                                   LogicalKeyboardKey.keyE,
                                   control: true,
                                   shift: true),
-                              onPressed: _run(
-                                  () => files.exportPng(ExportArea.content)),
-                              child: const Text('Xuất PNG — toàn bộ nội dung'),
+                              onPressed:
+                                  _run(() => files.exportPng(ExportArea.page)),
+                              child: const Text('Xuất PNG — trang hiện tại'),
                             ),
                             MenuItemButton(
                               leadingIcon: _check(false),
                               onPressed: _run(
-                                  () => files.exportPng(ExportArea.viewport)),
-                              child: const Text('Xuất PNG — vùng đang nhìn'),
+                                  () => files.exportPng(ExportArea.content)),
+                              child: const Text(
+                                  'Xuất PNG — vùng có nét của trang'),
                             ),
                           ],
                           child: const Text('File'),
@@ -147,8 +181,7 @@ class ClassicMenuBar extends StatelessWidget {
                             for (final b in BoardBackground.values)
                               MenuItemButton(
                                 leadingIcon: _check(settings.background == b),
-                                onPressed:
-                                    _run(() => settings.background = b),
+                                onPressed: _run(() => settings.background = b),
                                 child: Text(_backgroundNames[b]!),
                               ),
                             const Divider(height: 6),
@@ -156,8 +189,8 @@ class ClassicMenuBar extends StatelessWidget {
                               leadingIcon: _check(c.smartShape),
                               shortcut: const SingleActivator(
                                   LogicalKeyboardKey.keyS),
-                              onPressed: _run(
-                                  () => c.smartShape = !c.smartShape),
+                              onPressed:
+                                  _run(() => c.smartShape = !c.smartShape),
                               child: const Text('Nắn nét (Smart Shape)'),
                             ),
                             MenuItemButton(
@@ -166,6 +199,15 @@ class ClassicMenuBar extends StatelessWidget {
                                   LogicalKeyboardKey.keyI),
                               onPressed: _run(settings.toggleIndices),
                               child: const Text('Hiện chỉ số Array'),
+                            ),
+                            MenuItemButton(
+                              leadingIcon: _check(c.overview),
+                              shortcut: c.overview
+                                  ? const SingleActivator(
+                                      LogicalKeyboardKey.escape)
+                                  : null,
+                              onPressed: _run(() => c.overview = !c.overview),
+                              child: const Text('Tổng quan trang'),
                             ),
                             const Divider(height: 6),
                             MenuItemButton(
@@ -178,8 +220,7 @@ class ClassicMenuBar extends StatelessWidget {
                               child: const Text('Phóng to'),
                             ),
                             MenuItemButton(
-                              leadingIcon:
-                                  const Icon(Icons.zoom_out, size: 16),
+                              leadingIcon: const Icon(Icons.zoom_out, size: 16),
                               shortcut: const SingleActivator(
                                   LogicalKeyboardKey.minus,
                                   control: true),
@@ -192,9 +233,9 @@ class ClassicMenuBar extends StatelessWidget {
                               shortcut: const SingleActivator(
                                   LogicalKeyboardKey.digit0,
                                   control: true),
-                              onPressed: _run(
-                                  () => cam.resetZoom(cam.viewportCenter)),
-                              child: const Text('Về 100%'),
+                              onPressed:
+                                  _run(() => cam.resetZoom(cam.viewportCenter)),
+                              child: const Text('Vừa trang'),
                             ),
                           ],
                           child: const Text('View'),
@@ -262,7 +303,7 @@ class ClassicMenuBar extends StatelessWidget {
   }
 }
 
-/// [−] [100%] [+] — bấm số để về 100%.
+/// [−] [100%] [+] — 100% = vừa trang; bấm số để về vừa trang.
 class _ZoomControl extends StatelessWidget {
   const _ZoomControl({required this.camera, required this.compact});
 
@@ -272,9 +313,10 @@ class _ZoomControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cam = camera;
-    return ListenableBuilder(
-      listenable: cam,
-      builder: (context, _) => Row(
+    // Chỉ dựng lại khi % zoom đổi — không theo từng pixel cuộn.
+    return ValueListenableBuilder<int>(
+      valueListenable: cam.zoom,
+      builder: (context, percent, _) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!compact)
@@ -289,16 +331,17 @@ class _ZoomControl extends StatelessWidget {
           RetroButton(
             width: 50,
             height: 22,
-            tooltip: 'Về 100% (Ctrl+0)',
+            tooltip: 'Vừa trang (Ctrl+0)',
             onPressed: () => cam.resetZoom(cam.viewportCenter),
-            child: Text('${(cam.scale * 100).round()}%'),
+            child: Text('$percent%'),
           ),
           if (!compact)
             RetroButton(
               width: 22,
               height: 22,
               tooltip: 'Phóng to (Ctrl +)',
-              onPressed: () => cam.zoomAt(cam.viewportCenter, ZoomIndicator.step),
+              onPressed: () =>
+                  cam.zoomAt(cam.viewportCenter, ZoomIndicator.step),
               child: const Icon(Icons.add, size: 14),
             ),
         ],

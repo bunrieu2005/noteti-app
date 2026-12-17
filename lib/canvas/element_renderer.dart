@@ -4,11 +4,13 @@ import '../geometry/shape_geometry.dart';
 import '../geometry/smoothing.dart';
 import '../models/array_element.dart';
 import '../models/element.dart';
+import '../models/image_element.dart';
 import '../models/shape.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
 import '../ui/board_theme.dart';
+import 'image_cache.dart';
 
 /// Một đoạn Path liên tục cùng độ dày.
 class _PathRun {
@@ -73,6 +75,55 @@ abstract final class ElementRenderer {
   static final Expando<_ArrayLayout> _arrayCache =
       Expando<_ArrayLayout>('array-layout');
 
+  /// Vẽ cả danh sách theo đúng thứ tự lớp: ảnh ở lớp dưới cùng, sau đó mọi
+  /// phần tử khác theo thứ tự trong danh sách — viết / khoanh luôn đè lên ảnh.
+  ///
+  /// [hiddenIndex]: phần tử đang sửa (ô nhập chữ hiển thị thay) — bỏ qua.
+  /// [cellArrayIndex] / [hiddenCell]: ô Array đang sửa — ẩn giá trị ô đó.
+  static void paintAll(
+    Canvas canvas,
+    List<CanvasElement> elements,
+    BoardPalette palette, {
+    bool showIndices = false,
+    int? hiddenIndex,
+    int? cellArrayIndex,
+    int? hiddenCell,
+  }) {
+    for (final e in elements) {
+      if (e is ImageElement) paintImage(canvas, e, palette);
+    }
+    for (var i = 0; i < elements.length; i++) {
+      final e = elements[i];
+      if (e is ImageElement || i == hiddenIndex) continue;
+      paintElement(
+        canvas,
+        e,
+        palette,
+        showIndices: showIndices,
+        hiddenCell: i == cellArrayIndex ? hiddenCell : null,
+      );
+    }
+  }
+
+  /// Ảnh từ cache đã giải mã; chưa giải mã xong → ô chờ nhạt.
+  static void paintImage(Canvas canvas, ImageElement e, BoardPalette palette) {
+    final dst = Rect.fromLTWH(e.x, e.y, e.width, e.height);
+    final image = ImageDecodeCache.get(e);
+    if (image == null) {
+      canvas.drawRect(
+          dst, Paint()..color = palette.grid.withValues(alpha: 0.35));
+      return;
+    }
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      dst,
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..isAntiAlias = true,
+    );
+  }
+
   static void paintElement(
     Canvas canvas,
     CanvasElement e,
@@ -80,6 +131,10 @@ abstract final class ElementRenderer {
     bool showIndices = false,
     int? hiddenCell,
   }) {
+    if (e is ImageElement) {
+      paintImage(canvas, e, palette);
+      return;
+    }
     final color = palette.ink(e.color);
     if (e is ArrayElement) {
       paintArray(canvas, e, color,

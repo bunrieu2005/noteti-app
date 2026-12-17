@@ -1,4 +1,4 @@
-import 'dart:ui' show Brightness, Color;
+import 'dart:ui' show Brightness, Color, Offset;
 
 import '../board_theme.dart';
 import 'noteti_theme.dart';
@@ -27,6 +27,13 @@ abstract final class NotetiThemes {
       background: Color(0xFFFFFBFC),
       grid: Color(0xFFE9C3CA),
       eraserRing: Color(0x994A3535),
+      // Trang giấy viền nâu mảnh + bóng cứng lệch kiểu retro.
+      desk: Color(0xFFEBD5D9),
+      pageLabel: Color(0xFF8C6B70),
+      pageBorder: Color(0xFF4A3535),
+      pageBorderWidth: 1.5,
+      pageShadow: Color(0xFFD7A9B3),
+      pageShadowOffset: Offset(5, 5),
     ),
     // Hàng 1: màu cơ bản để dạy học. Hàng 2: trắng, xám và pastel.
     swatches: <int>[
@@ -66,6 +73,12 @@ abstract final class NotetiThemes {
       background: Color(0xFFFFFFFF),
       grid: Color(0xFFCDD1D6),
       eraserRing: Color(0x8A000000),
+      // Bóng mềm, không viền.
+      desk: Color(0xFFEEEFF3),
+      pageLabel: Color(0xFF8A8C94),
+      pageShadow: Color(0x2E000000),
+      pageShadowOffset: Offset(0, 2),
+      pageShadowBlur: 10,
     ),
     swatches: BoardPalette.basicColors,
   );
@@ -87,6 +100,14 @@ abstract final class NotetiThemes {
       background: Color(0xFF1E1F22),
       grid: Color(0xFF3B3E44),
       eraserRing: Color(0x99FFFFFF),
+      // Nền tối: viền sáng mảnh để tách trang khỏi mặt bàn.
+      desk: Color(0xFF141518),
+      pageLabel: Color(0xFF8F909A),
+      pageBorder: Color(0xFF4A4D55),
+      pageBorderWidth: 1,
+      pageShadow: Color(0x66000000),
+      pageShadowOffset: Offset(0, 2),
+      pageShadowBlur: 8,
       inkMap: BoardPalette.darkInkMap,
     ),
     swatches: BoardPalette.basicColors,

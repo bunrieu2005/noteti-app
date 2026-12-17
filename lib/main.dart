@@ -173,7 +173,7 @@ class _BoardScreenState extends State<BoardScreen> {
 
     return Scaffold(
       backgroundColor: theme.layout == NotetiLayout.floating
-          ? theme.board.background
+          ? theme.board.desk
           : theme.frame,
       body: switch (theme.layout) {
         NotetiLayout.floating => FloatingShell(

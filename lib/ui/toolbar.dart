@@ -64,6 +64,7 @@ class Toolbar extends StatelessWidget {
                 children: [
                   _FileMenu(files: files),
                   const _Separator(),
+                  tool(DrawingTool.select),
                   tool(DrawingTool.hand),
                   tool(DrawingTool.pen),
                   tool(DrawingTool.eraser),
@@ -121,7 +122,17 @@ class Toolbar extends StatelessWidget {
   }
 }
 
-enum _FileCommand { newBoard, open, save, saveAs, exportContent, exportView }
+enum _FileCommand {
+  newBoard,
+  open,
+  save,
+  saveAs,
+  insertImage,
+  addPage,
+  deletePage,
+  exportPage,
+  exportContent,
+}
 
 /// Menu File: tên file đang mở ở đầu, rồi các lệnh kèm phím tắt.
 class _FileMenu extends StatelessWidget {
@@ -135,15 +146,23 @@ class _FileMenu extends StatelessWidget {
     (_FileCommand.save, Icons.save_outlined, 'Lưu', 'Ctrl+S'),
     (_FileCommand.saveAs, Icons.save_as_outlined, 'Lưu thành…', 'Ctrl+Shift+S'),
     (
-      _FileCommand.exportContent,
+      _FileCommand.insertImage,
+      Icons.add_photo_alternate_outlined,
+      'Chèn ảnh…',
+      ''
+    ),
+    (_FileCommand.addPage, Icons.add, 'Thêm trang', ''),
+    (_FileCommand.deletePage, Icons.delete_outline, 'Xóa trang hiện tại', ''),
+    (
+      _FileCommand.exportPage,
       Icons.image_outlined,
-      'Xuất PNG — toàn bộ nội dung',
+      'Xuất PNG — trang hiện tại',
       'Ctrl+Shift+E'
     ),
     (
-      _FileCommand.exportView,
+      _FileCommand.exportContent,
       Icons.crop_free,
-      'Xuất PNG — vùng đang nhìn',
+      'Xuất PNG — vùng có nét của trang',
       ''
     ),
   ];
@@ -158,10 +177,16 @@ class _FileMenu extends StatelessWidget {
         files.save();
       case _FileCommand.saveAs:
         files.saveAs();
+      case _FileCommand.insertImage:
+        files.insertImageFile();
+      case _FileCommand.addPage:
+        files.controller.addPage();
+      case _FileCommand.deletePage:
+        files.deleteActivePage();
+      case _FileCommand.exportPage:
+        files.exportPng(ExportArea.page);
       case _FileCommand.exportContent:
         files.exportPng(ExportArea.content);
-      case _FileCommand.exportView:
-        files.exportPng(ExportArea.viewport);
     }
   }
 
@@ -182,6 +207,8 @@ class _FileMenu extends StatelessWidget {
         for (final (cmd, icon, label, keys) in _items)
           PopupMenuItem<_FileCommand>(
             value: cmd,
+            enabled: cmd != _FileCommand.deletePage ||
+                files.controller.pageCount >= 2,
             child: Row(
               children: [
                 Icon(icon, size: 18),

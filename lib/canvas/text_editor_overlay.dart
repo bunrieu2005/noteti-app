@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../ui/board_theme.dart';
 import 'drawing_controller.dart';
 import 'element_renderer.dart';
+import 'page_layout.dart';
 
 /// Ô nhập chữ nổi trên canvas, đặt đúng vị trí bảng và co giãn theo zoom.
 ///
@@ -32,7 +33,9 @@ class TextEditorOverlay extends StatelessWidget {
           listenable: controller.camera,
           builder: (context, _) {
             final cam = controller.camera;
-            final pos = cam.toScreen(Offset(session.x, session.y));
+            // Phiên gõ luôn thuộc trang đang chọn (không đổi trang khi đang gõ).
+            final origin = PageLayout.origin(controller.activePageIndex);
+            final pos = cam.toScreen(origin + Offset(session.x, session.y));
             final box = _TextBox(
               key: ValueKey<int>(session.id),
               controller: controller,

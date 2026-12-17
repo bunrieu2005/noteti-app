@@ -3,10 +3,12 @@ import 'package:flutter/widgets.dart';
 
 import '../canvas/drawing_canvas.dart';
 import '../canvas/drawing_controller.dart';
+import '../canvas/page_scroller.dart';
 import '../canvas/text_editor_overlay.dart';
 import '../storage/file_actions.dart';
 import '../storage/png_exporter.dart';
 import 'app_settings.dart';
+import 'page_overview.dart';
 import 'theme/noteti_theme.dart';
 import 'zoom_indicator.dart';
 
@@ -55,28 +57,28 @@ class BoardViewport extends StatelessWidget {
     final palette = theme.board;
     return LayoutBuilder(
       builder: (context, constraints) {
-        cam.viewport = constraints.biggest;
+        cam.setViewport(constraints.biggest);
         return ClipRect(
           child: Stack(
             fit: StackFit.expand,
             children: [
               CallbackShortcuts(
                 bindings: <ShortcutActivator, VoidCallback>{
-                  const SingleActivator(LogicalKeyboardKey.keyN,
-                      control: true): files.newBoard,
-                  const SingleActivator(LogicalKeyboardKey.keyO,
-                      control: true): files.open,
-                  const SingleActivator(LogicalKeyboardKey.keyS,
-                      control: true): files.save,
+                  const SingleActivator(LogicalKeyboardKey.keyN, control: true):
+                      files.newBoard,
+                  const SingleActivator(LogicalKeyboardKey.keyO, control: true):
+                      files.open,
+                  const SingleActivator(LogicalKeyboardKey.keyS, control: true):
+                      files.save,
                   const SingleActivator(LogicalKeyboardKey.keyS,
                       control: true, shift: true): files.saveAs,
                   const SingleActivator(LogicalKeyboardKey.keyE,
-                          control: true, shift: true):
-                      () => files.exportPng(ExportArea.content),
-                  const SingleActivator(LogicalKeyboardKey.keyZ,
-                      control: true): c.undo,
-                  const SingleActivator(LogicalKeyboardKey.keyY,
-                      control: true): c.redo,
+                      control: true,
+                      shift: true): () => files.exportPng(ExportArea.page),
+                  const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+                      c.undo,
+                  const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+                      c.redo,
                   const SingleActivator(LogicalKeyboardKey.keyZ,
                       control: true, shift: true): c.redo,
                   const SingleActivator(LogicalKeyboardKey.digit0,
@@ -85,9 +87,23 @@ class BoardViewport extends StatelessWidget {
                           control: true):
                       () => cam.zoomAt(cam.viewportCenter, ZoomIndicator.step),
                   const SingleActivator(LogicalKeyboardKey.minus,
-                          control: true):
-                      () => cam.zoomAt(
-                          cam.viewportCenter, 1 / ZoomIndicator.step),
+                      control:
+                          true): () =>
+                      cam.zoomAt(cam.viewportCenter, 1 / ZoomIndicator.step),
+                  const SingleActivator(LogicalKeyboardKey.escape): () =>
+                      c.overview = false,
+                  const SingleActivator(LogicalKeyboardKey.pageUp):
+                      c.previousPage,
+                  const SingleActivator(LogicalKeyboardKey.pageDown):
+                      c.nextPage,
+                  const SingleActivator(LogicalKeyboardKey.keyV, control: true):
+                      files.pasteImage,
+                  const SingleActivator(LogicalKeyboardKey.delete):
+                      c.deleteSelectedImage,
+                  const SingleActivator(LogicalKeyboardKey.backspace):
+                      c.deleteSelectedImage,
+                  const SingleActivator(LogicalKeyboardKey.keyV): () =>
+                      _setTool(DrawingTool.select),
                   const SingleActivator(LogicalKeyboardKey.keyH): () =>
                       _setTool(DrawingTool.hand),
                   const SingleActivator(LogicalKeyboardKey.keyP): () =>
@@ -118,13 +134,32 @@ class BoardViewport extends StatelessWidget {
                   child: Listener(
                     behavior: HitTestBehavior.translucent,
                     onPointerDown: _reclaimFocus,
-                    child: ColoredBox(
-                      color: palette.background,
-                      child: DrawingCanvas(
+                    // Tổng quan phủ lên; canvas vẫn giữ trạng thái (Offstage:
+                    // không vẽ, không nhận chuột) để quay lại đúng chỗ.
+                    child: ListenableBuilder(
+                      listenable: c,
+                      builder: (context, canvas) => Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Offstage(offstage: c.overview, child: canvas),
+                          if (c.overview)
+                            PageOverview(
+                              controller: c,
+                              files: files,
+                              theme: theme,
+                              background: settings.background,
+                              showIndices: settings.showIndices,
+                            ),
+                        ],
+                      ),
+                      child: PageScroller(
                         controller: c,
-                        palette: palette,
-                        background: settings.background,
-                        showIndices: settings.showIndices,
+                        child: DrawingCanvas(
+                          controller: c,
+                          palette: palette,
+                          background: settings.background,
+                          showIndices: settings.showIndices,
+                        ),
                       ),
                     ),
                   ),
