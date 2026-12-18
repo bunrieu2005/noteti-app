@@ -34,15 +34,21 @@ class ToolSpec {
           ),
         DrawingTool.arrow => Icon(Icons.north_east, size: size),
         DrawingTool.text => Icon(Icons.title, size: size),
+        DrawingTool.code => Icon(Icons.code, size: size),
       };
 
   static const Map<DrawingTool, ToolSpec> _specs = <DrawingTool, ToolSpec>{
-    DrawingTool.select: ToolSpec(DrawingTool.select, 'Chọn',
-        'Chọn ảnh (V) — kéo để di chuyển, kéo góc để đổi cỡ, Delete để xóa'),
+    DrawingTool.select: ToolSpec(
+        DrawingTool.select,
+        'Chọn',
+        'Chọn chữ / code / ảnh / hình học (V) — kéo để di chuyển, kéo góc để đổi cỡ, '
+            'Delete để xóa'),
     DrawingTool.pen: ToolSpec(DrawingTool.pen, 'Bút', 'Bút (P)'),
     DrawingTool.eraser: ToolSpec(DrawingTool.eraser, 'Tẩy', 'Tẩy theo nét (E)'),
     DrawingTool.text: ToolSpec(
         DrawingTool.text, 'Chữ', 'Văn bản (T) — bấm để gõ, kéo để di chuyển'),
+    DrawingTool.code: ToolSpec(DrawingTool.code, 'Code',
+        'Khối code C / C++ / Python (K) — bấm để gõ, Ctrl+V dán code'),
     DrawingTool.rectangle: ToolSpec(DrawingTool.rectangle, 'Chữ nhật',
         'Hình chữ nhật (R) — Shift: hình vuông'),
     DrawingTool.ellipse: ToolSpec(
@@ -63,6 +69,7 @@ class ToolSpec {
     DrawingTool.pen,
     DrawingTool.eraser,
     DrawingTool.text,
+    DrawingTool.code,
     DrawingTool.rectangle,
     DrawingTool.ellipse,
     DrawingTool.line,
@@ -76,6 +83,9 @@ String toolHint(DrawingController c) {
   if (c.overview) {
     return 'Tổng quan — bấm một trang để mở · Esc hoặc nút Tổng quan để quay lại viết';
   }
+  if (c.isEditingCode) {
+    return 'Đang gõ code — Tab: 4 dấu cách · Enter giữ thụt lề · Esc hoặc bấm ra ngoài để xong';
+  }
   if (c.isEditingText) {
     return 'Đang gõ chữ — Esc hoặc bấm ra ngoài để xong';
   }
@@ -85,9 +95,11 @@ String toolHint(DrawingController c) {
         ? 'Giữ yên cuối nét để nắn hình · Kẻ vạch dọc qua khung chữ nhật để tạo Array'
         : 'Vẽ tự do · Bật Nắn nét (S) để tự nắn hình và tạo Array',
     DrawingTool.eraser =>
-      'Quét qua nét để xóa cả nét · Đầu tẩy của bút cảm ứng luôn là tẩy',
+      'Quét qua nét để xóa cả nét (chữ & ảnh không bị tẩy — chọn rồi Delete) · Đầu tẩy của bút luôn là tẩy',
     DrawingTool.text =>
       'Bấm để gõ chữ · Kéo chữ có sẵn để di chuyển · Bấm đúp ô Array để nhập giá trị',
+    DrawingTool.code =>
+      'Bấm để gõ code · Ctrl+V dán code (tự nhận C / C++ / Python) · Bấm đúp khối code để sửa',
     DrawingTool.rectangle => smart
         ? 'Kéo để vẽ, giữ Shift: hình vuông · Kẻ vạch dọc qua khung để tạo Array'
         : 'Kéo để vẽ, giữ Shift: hình vuông',
@@ -97,7 +109,7 @@ String toolHint(DrawingController c) {
         : 'Giữ Shift để bắt góc 45°',
     DrawingTool.arrow => 'Giữ Shift để bắt góc 45°',
     DrawingTool.select =>
-      'Bấm vào ảnh để chọn · Kéo để di chuyển · Kéo góc để đổi cỡ · Delete để xóa · Ctrl+V để dán ảnh',
+      'Bấm vào chữ / code / ảnh / hình học để chọn · Kéo để di chuyển · Kéo góc để đổi cỡ · Delete để xóa · M: thư viện hình học',
     DrawingTool.hand =>
       'Kéo để di chuyển bảng · Hoặc giữ Space / chuột giữa · Ctrl + cuộn để zoom',
   };

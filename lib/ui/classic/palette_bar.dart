@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../canvas/drawing_controller.dart';
 import '../../storage/file_actions.dart';
 import '../page_bar.dart';
+import '../selection_toolbar.dart';
 import '../theme/noteti_theme.dart';
 import 'retro_box.dart';
 
@@ -68,41 +69,47 @@ class PaletteBar extends StatelessWidget {
 
   Widget _palette(NotetiThemeData t) {
     return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ListenableBuilder(
-          listenable: controller,
-          builder: (context, _) => Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _CurrentColor(color: t.board.ink(controller.color)),
-              const SizedBox(width: 8),
-              _grid(
-                columns: 3,
-                children: [
-                  for (final w in widths)
-                    _WidthCell(
-                      width: w,
-                      selected: (controller.width - w).abs() < 0.5,
-                      onTap: () => controller.width = w,
-                    ),
-                ],
-              ),
+      scrollDirection: Axis.horizontal,
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _CurrentColor(color: t.board.ink(controller.color)),
+            const SizedBox(width: 8),
+            _grid(
+              columns: 3,
+              children: [
+                for (final w in widths)
+                  _WidthCell(
+                    width: w,
+                    selected: (controller.width - w).abs() < 0.5,
+                    onTap: () => controller.width = w,
+                  ),
+              ],
+            ),
+            const SizedBox(width: 12),
+            _grid(
+              columns: (t.swatches.length / 2).ceil(),
+              children: [
+                for (final argb in t.swatches)
+                  _Swatch(
+                    color: t.board.ink(argb),
+                    selected: controller.color == argb,
+                    onTap: () => controller.color = argb,
+                  ),
+              ],
+            ),
+            // Công cụ Chữ: chọn kiểu chữ cho chữ mới / chữ đang gõ.
+            if (controller.tool == DrawingTool.text ||
+                (controller.isEditingText && !controller.isEditingCode)) ...[
               const SizedBox(width: 12),
-              _grid(
-                columns: (t.swatches.length / 2).ceil(),
-                children: [
-                  for (final argb in t.swatches)
-                    _Swatch(
-                      color: t.board.ink(argb),
-                      selected: controller.color == argb,
-                      onTap: () => controller.color = argb,
-                    ),
-                ],
-              ),
+              TextFontButtons(controller: controller),
             ],
-          ),
+          ],
         ),
-      );
+      ),
+    );
   }
 
   /// Xếp [children] thành 2 hàng, mỗi hàng [columns] ô.

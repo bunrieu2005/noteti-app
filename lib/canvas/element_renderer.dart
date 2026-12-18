@@ -1,16 +1,25 @@
+import 'dart:math' as math;
+
 import 'package:flutter/painting.dart';
 
 import '../geometry/shape_geometry.dart';
 import '../geometry/smoothing.dart';
 import '../models/array_element.dart';
+import '../models/code_block.dart';
 import '../models/element.dart';
 import '../models/image_element.dart';
+import '../models/math_stamp.dart';
+import '../models/sim/sim_element.dart';
 import '../models/shape.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
 import '../ui/board_theme.dart';
+import 'code_block_renderer.dart';
 import 'image_cache.dart';
+import 'page_layout.dart';
+import 'sim_renderer.dart';
+import 'stamp_renderer.dart';
 
 /// Một đoạn Path liên tục cùng độ dày.
 class _PathRun {
@@ -75,11 +84,13 @@ abstract final class ElementRenderer {
   static final Expando<_ArrayLayout> _arrayCache =
       Expando<_ArrayLayout>('array-layout');
 
-  /// Vẽ cả danh sách theo đúng thứ tự lớp: ảnh ở lớp dưới cùng, sau đó mọi
-  /// phần tử khác theo thứ tự trong danh sách — viết / khoanh luôn đè lên ảnh.
+  /// Vẽ cả danh sách theo đúng thứ tự lớp: ảnh ở lớp dưới cùng, rồi tới
+  /// khối code, đối tượng mô phỏng, sau đó mọi phần tử khác theo thứ tự
+  /// trong danh sách — viết / khoanh luôn đè lên ảnh, code và mô phỏng.
   ///
   /// [hiddenIndex]: phần tử đang sửa (ô nhập chữ hiển thị thay) — bỏ qua.
-  /// [cellArrayIndex] / [hiddenCell]: ô Array đang sửa — ẩn giá trị ô đó.
+  /// [cellArrayIndex] / [hiddenCell]: ô Array / ô mô phỏng đang sửa — ẩn
+  /// giá trị ô đó.
   static void paintAll(
     Canvas canvas,
     List<CanvasElement> elements,
@@ -94,7 +105,25 @@ abstract final class ElementRenderer {
     }
     for (var i = 0; i < elements.length; i++) {
       final e = elements[i];
-      if (e is ImageElement || i == hiddenIndex) continue;
+      if (e is CodeBlockElement && i != hiddenIndex) {
+        CodeBlockRenderer.paint(canvas, e, palette.code);
+      }
+    }
+    for (var i = 0; i < elements.length; i++) {
+      final e = elements[i];
+      if (e is SimElement) {
+        SimRenderer.paint(canvas, e, palette.sim,
+            hiddenCell: i == cellArrayIndex ? hiddenCell : null);
+      }
+    }
+    for (var i = 0; i < elements.length; i++) {
+      final e = elements[i];
+      if (e is ImageElement ||
+          e is CodeBlockElement ||
+          e is SimElement ||
+          i == hiddenIndex) {
+        continue;
+      }
       paintElement(
         canvas,
         e,
@@ -114,14 +143,31 @@ abstract final class ElementRenderer {
           dst, Paint()..color = palette.grid.withValues(alpha: 0.35));
       return;
     }
-    canvas.drawImageRect(
-      image,
-      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-      dst,
-      Paint()
-        ..filterQuality = FilterQuality.medium
-        ..isAntiAlias = true,
-    );
+    final src =
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
+    final paint = Paint()
+      ..filterQuality = FilterQuality.medium
+      ..isAntiAlias = true;
+    if (e.quarterTurns == 0) {
+      canvas.drawImageRect(image, src, dst, paint);
+      return;
+    }
+    // Xoay quanh tâm khung; khung trước khi xoay đổi chỗ rộng ↔ cao.
+    canvas
+      ..save()
+      ..translate(dst.center.dx, dst.center.dy)
+      ..rotate(e.quarterTurns * math.pi / 2)
+      ..drawImageRect(
+        image,
+        src,
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: e.isSideways ? e.height : e.width,
+          height: e.isSideways ? e.width : e.height,
+        ),
+        paint,
+      )
+      ..restore();
   }
 
   static void paintElement(
@@ -135,8 +181,18 @@ abstract final class ElementRenderer {
       paintImage(canvas, e, palette);
       return;
     }
+    if (e is CodeBlockElement) {
+      CodeBlockRenderer.paint(canvas, e, palette.code);
+      return;
+    }
+    if (e is SimElement) {
+      SimRenderer.paint(canvas, e, palette.sim);
+      return;
+    }
     final color = palette.ink(e.color);
-    if (e is ArrayElement) {
+    if (e is MathStampElement) {
+      StampRenderer.paint(canvas, e, color);
+    } else if (e is ArrayElement) {
       paintArray(canvas, e, color,
           showIndices: showIndices, hiddenCell: hiddenCell);
     } else if (e is Stroke) {
@@ -148,7 +204,12 @@ abstract final class ElementRenderer {
     } else if (e is TextElement) {
       var layout = _textCache[e];
       if (layout == null || layout.color != color) {
-        layout = _TextLayout(_layoutText(e.text, e.fontSize, color), color);
+        layout = _TextLayout(
+          _layoutText(e.text, e.fontSize, color,
+              font: e.font,
+              maxWidth: textWrapWidth(e.x, e.fontSize, e.boxWidth)),
+          color,
+        );
         _textCache[e] = layout;
       }
       layout.painter.paint(canvas, Offset(e.x, e.y));
@@ -258,24 +319,100 @@ abstract final class ElementRenderer {
     return _ArrayLayout(color, values, indices);
   }
 
-  static TextStyle textStyle(double fontSize, Color color) =>
-      TextStyle(fontSize: fontSize, height: textLineHeight, color: color);
+  /// Khoảng chừa ở lề phải trang: chữ tự xuống dòng trước mép này.
+  static const double textRightPadding = 24;
 
-  /// Kích thước khối chữ (đơn vị bảng) để lưu vào [TextElement].
-  static Size measureText(String text, double fontSize) {
+  /// Bề rộng xuống dòng của khối chữ bắt đầu tại [x] (đơn vị trang): khung
+  /// cố định [boxWidth] nếu có, nếu không thì tới lề phải trang; không hẹp
+  /// hơn 2 chữ (chữ đặt sát mép phải).
+  static double textWrapWidth(double x, double fontSize, [double? boxWidth]) =>
+      math.max(fontSize * 2,
+          boxWidth ?? PageLayout.pageWidth - textRightPadding - x);
+
+  /// Họ font + font dự phòng cho từng [TextFont].
+  ///
+  /// File .ttf của Be Vietnam Pro / Patrick Hand đặt trong assets/fonts/
+  /// (xem pubspec.yaml). Chưa có file → dùng font hệ thống gần giống nhất.
+  static (String, List<String>) fontFamilyOf(TextFont font) => switch (font) {
+        TextFont.sans => (
+            'Be Vietnam Pro',
+            const <String>['Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial'],
+          ),
+        TextFont.hand => (
+            'Patrick Hand',
+            const <String>['Segoe Print', 'Comic Sans MS', 'Segoe UI'],
+          ),
+        TextFont.mono => (
+            'Consolas',
+            const <String>[
+              'Cascadia Mono',
+              'Menlo',
+              'Courier New',
+              'monospace'
+            ],
+          ),
+      };
+
+  static TextStyle textStyle(double fontSize, Color color,
+      {TextFont font = TextFont.sans}) {
+    final (family, fallback) = fontFamilyOf(font);
+    return TextStyle(
+      fontSize: fontSize,
+      height: textLineHeight,
+      color: color,
+      fontFamily: family,
+      fontFamilyFallback: fallback,
+    );
+  }
+
+  /// Kích thước khối chữ (đơn vị bảng) để lưu vào [TextElement]: xuống dòng
+  /// khi vượt [maxWidth]; bề rộng = dòng dài nhất.
+  static Size measureText(String text, double fontSize,
+      {TextFont font = TextFont.sans, double maxWidth = double.infinity}) {
     final tp = _layoutText(
-        text.isEmpty ? ' ' : text, fontSize, const Color(0xFF000000));
+        text.isEmpty ? ' ' : text, fontSize, const Color(0xFF000000),
+        font: font, maxWidth: maxWidth);
     final size = tp.size;
     tp.dispose();
     return size;
   }
 
-  static TextPainter _layoutText(String text, double fontSize, Color color) =>
+  /// [t] đo lại sau khi đổi vị trí / kiểu chữ / cỡ chữ / khung (bề rộng
+  /// xuống dòng phụ thuộc các giá trị này).
+  static TextElement relayoutText(
+    TextElement t, {
+    double? x,
+    double? y,
+    TextFont? font,
+    double? fontSize,
+    double? boxWidth,
+  }) {
+    final nx = x ?? t.x;
+    final nf = font ?? t.font;
+    final fs = fontSize ?? t.fontSize;
+    final box = boxWidth ?? t.boxWidth;
+    final size =
+        measureText(t.text, fs, font: nf, maxWidth: textWrapWidth(nx, fs, box));
+    return t.copyWith(
+      x: nx,
+      y: y,
+      font: nf,
+      fontSize: fs,
+      boxWidth: box,
+      width: size.width,
+      height: size.height,
+    );
+  }
+
+  static TextPainter _layoutText(String text, double fontSize, Color color,
+          {TextFont font = TextFont.sans, double maxWidth = double.infinity}) =>
       TextPainter(
-        text: TextSpan(text: text, style: textStyle(fontSize, color)),
+        text:
+            TextSpan(text: text, style: textStyle(fontSize, color, font: font)),
         textDirection: TextDirection.ltr,
         textScaler: TextScaler.noScaling,
-      )..layout();
+        textWidthBasis: TextWidthBasis.longestLine,
+      )..layout(maxWidth: maxWidth);
 
   static Paint _outlinePaint(Color color, double width) => Paint()
     ..color = color

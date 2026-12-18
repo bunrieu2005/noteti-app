@@ -1,26 +1,40 @@
 import 'dart:collection';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
+import '../code/code_highlighter.dart';
 import '../geometry/array_recognizer.dart';
 import '../geometry/hit_test.dart';
 import '../geometry/image_geometry.dart';
+import '../geometry/math_stamps/catalog.dart';
 import '../geometry/point_filter.dart';
 import '../geometry/shape_geometry.dart';
 import '../geometry/shape_recognizer.dart';
+import '../geometry/sim_layout.dart';
 import '../models/array_element.dart';
+import '../models/code_block.dart';
 import '../models/element.dart';
 import '../models/image_element.dart';
+import '../models/math_stamp.dart';
 import '../models/page_document.dart';
 import '../models/shape.dart';
+import '../models/sim/sim_array.dart';
+import '../models/sim/sim_element.dart';
+import '../models/sim/sim_matrix.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
 import 'camera.dart';
+import 'code_block_renderer.dart';
 import 'commands.dart';
 import 'element_renderer.dart';
+import 'image_cache.dart';
 import 'page_layout.dart';
+import 'sim_renderer.dart';
+
+part 'sim_interaction.dart';
 
 enum DrawingTool {
   /// Chọn / kéo / đổi cỡ / xóa ảnh.
@@ -32,7 +46,10 @@ enum DrawingTool {
   ellipse,
   line,
   arrow,
-  text;
+  text,
+
+  /// Khối code (C / C++ / Python): bấm chỗ trống → gõ code mới.
+  code;
 
   ShapeKind? get shapeKind => switch (this) {
         DrawingTool.rectangle => ShapeKind.rectangle,
@@ -48,6 +65,8 @@ enum DrawingTool {
 /// - [index] != null: đang sửa [TextElement] có sẵn.
 /// - [arrayIndex] != null: đang sửa ô [cell] của một [ArrayElement]
 ///   (khi đó [boxWidth] × [boxHeight] là kích thước ô).
+/// - [language] != null: đang sửa khối code ([index] = [CodeBlockElement]
+///   có sẵn, null = khối mới); [textBox] là bề ngang khung cố định.
 class TextEditSession {
   const TextEditSession({
     required this.id,
@@ -60,6 +79,10 @@ class TextEditSession {
     this.cell,
     this.boxWidth = 0,
     this.boxHeight = 0,
+    this.font = TextFont.sans,
+    this.textBox,
+    this.language,
+    this.simIndex,
   });
 
   final int id;
@@ -73,7 +96,37 @@ class TextEditSession {
   final double boxWidth;
   final double boxHeight;
 
-  bool get isCell => arrayIndex != null;
+  /// Kiểu chữ (chỉ dùng cho chữ tự do).
+  final TextFont font;
+
+  /// Bề ngang khung cố định của chữ đang sửa (null = tới lề phải trang).
+  final double? textBox;
+
+  /// Ngôn ngữ khối code đang sửa (null = chữ / ô Array).
+  final CodeLanguage? language;
+
+  /// Đang sửa ô [cell] của đối tượng mô phỏng tại [simIndex] (mảng / bảng).
+  final int? simIndex;
+
+  bool get isCell => arrayIndex != null || simIndex != null;
+  bool get isCode => language != null;
+
+  TextEditSession withFont(TextFont value) => TextEditSession(
+        id: id,
+        x: x,
+        y: y,
+        fontSize: fontSize,
+        color: color,
+        index: index,
+        arrayIndex: arrayIndex,
+        cell: cell,
+        boxWidth: boxWidth,
+        boxHeight: boxHeight,
+        font: value,
+        textBox: textBox,
+        language: language,
+        simIndex: simIndex,
+      );
 }
 
 /// Yêu cầu cuộn tới trang [page]; mỗi yêu cầu là một object mới để
@@ -84,8 +137,58 @@ class PageJump {
   final int page;
 }
 
-/// Con trỏ chuột khi rê trên ảnh.
-enum ImageHover { none, move, resizeNwse, resizeNesw }
+/// Tay nắm của khung chọn (chữ / ảnh). Thứ tự 4 góc khớp [cornerAt].
+enum SelectionHandle {
+  body,
+  topLeft,
+  topRight,
+  bottomRight,
+  bottomLeft,
+
+  /// Cạnh phải: chữ → bề ngang khung; mẫu hình → chỉ kéo rộng ngang.
+  rightEdge,
+
+  /// Cạnh trái / trên / dưới của mẫu hình: chỉ đổi 1 chiều.
+  leftEdge,
+  topEdge,
+  bottomEdge;
+
+  bool get isCorner =>
+      this == topLeft ||
+      this == topRight ||
+      this == bottomRight ||
+      this == bottomLeft;
+}
+
+/// Kiểu tay nắm của khung chọn (lớp động vẽ theo kiểu này).
+enum SelectionStyle {
+  /// Ảnh: 4 góc (giữ tỉ lệ).
+  image,
+
+  /// Chữ: góc dưới-phải (cỡ chữ) + cạnh phải (bề ngang khung).
+  text,
+
+  /// Mẫu hình: 4 góc + 4 giữa cạnh (kéo rộng / kéo dài độc lập).
+  stamp,
+
+  /// Mô phỏng: khung + góc dưới-phải (đổi cỡ ô).
+  sim,
+
+  /// Chỉ khung, không tay nắm (Array vẽ tay).
+  frame,
+}
+
+/// Con trỏ chuột khi rê trên chữ / ảnh / tay nắm ([click]: nút Copy của
+/// khối code).
+enum SelectionHover {
+  none,
+  move,
+  resizeNwse,
+  resizeNesw,
+  resizeEw,
+  resizeNs,
+  click,
+}
 
 /// Trạng thái lớp động (tọa độ trong trang đang chọn): nét đang vẽ, hình đang kéo,
 /// hình nắn xem trước, con trỏ tẩy và khung ảnh đang chọn.
@@ -112,9 +215,19 @@ class ActiveLayer extends ChangeNotifier {
   ShapeElement? get snapPreview => _snapPreview;
 
   Rect? _selection;
+  SelectionStyle _selectionStyle = SelectionStyle.image;
 
-  /// Khung ảnh đang chọn (viền nét đứt + 4 nút góc), null = không chọn.
+  /// Khung chữ / ảnh / mẫu hình đang chọn (viền nét đứt + tay nắm), null =
+  /// không chọn.
   Rect? get selection => _selection;
+
+  /// Bộ tay nắm cần vẽ cho khung đang chọn.
+  SelectionStyle get selectionStyle => _selectionStyle;
+
+  Rect? _cellFocus;
+
+  /// Ô đang chọn trong đối tượng mô phỏng (viền đậm), null = không có.
+  Rect? get cellFocus => _cellFocus;
 
   /// Không có gì để vẽ (không nét, hình nháp, hình nắn, vòng tẩy, vùng chọn).
   bool get isEmpty =>
@@ -124,9 +237,16 @@ class ActiveLayer extends ChangeNotifier {
       _eraserPosition == null &&
       _selection == null;
 
-  void setSelection(Rect? rect) {
-    if (rect == _selection) return;
+  void setSelection(Rect? rect,
+      {SelectionStyle style = SelectionStyle.image, Rect? cellFocus}) {
+    if (rect == _selection &&
+        style == _selectionStyle &&
+        cellFocus == _cellFocus) {
+      return;
+    }
     _selection = rect;
+    _selectionStyle = style;
+    _cellFocus = cellFocus;
     notifyListeners();
   }
 
@@ -248,7 +368,9 @@ class DrawingController extends ChangeNotifier {
   /// Phiên gõ chữ hiện tại (null = không gõ), tọa độ trong trang đang chọn.
   final ValueNotifier<TextEditSession?> textEdit =
       ValueNotifier<TextEditSession?>(null);
-  final TextEditingController textInput = TextEditingController();
+
+  /// Nội dung ô nhập (chữ, ô Array, code — code được tô màu khi gõ).
+  final CodeTextController textInput = CodeTextController();
 
   DrawingTool _tool = DrawingTool.pen;
   int _color = 0xFF1F1F1F;
@@ -267,6 +389,9 @@ class DrawingController extends ChangeNotifier {
   bool get panning => _panning;
   bool get isEditingText => textEdit.value != null;
 
+  /// Đang gõ trong khối code (không hiện chọn kiểu chữ).
+  bool get isEditingCode => textEdit.value?.isCode ?? false;
+
   /// Bật nắn nét (Draw & Hold) và tự gộp Array.
   bool get smartShape => _smartShape;
 
@@ -276,6 +401,34 @@ class DrawingController extends ChangeNotifier {
   /// Chỉ số [TextElement] đang được sửa (ẩn khỏi lớp tĩnh).
   int? get editingIndex => textEdit.value?.index;
 
+  TextFont _textFont = TextFont.sans;
+
+  /// Kiểu chữ đang chọn trên thanh tùy chọn: của chữ đang sửa, nếu không
+  /// thì kiểu cho chữ mới.
+  TextFont get textFont {
+    final s = textEdit.value;
+    if (s != null && !s.isCell && !s.isCode) return s.font;
+    return selectedText?.font ?? _textFont;
+  }
+
+  /// Đổi kiểu chữ: áp cho chữ mới, cho chữ đang gõ (ghi vào lịch sử khi xác
+  /// nhận, cùng bước Undo với nội dung) và cho khối chữ đang chọn (1 bước
+  /// Undo riêng).
+  set textFont(TextFont value) {
+    _textFont = value;
+    final s = textEdit.value;
+    if (s != null && s.isCode) {
+      // Đang gõ code: kiểu chữ chỉ áp cho chữ mới.
+    } else if (s != null && !s.isCell) {
+      if (s.font != value) textEdit.value = s.withFont(value);
+    } else {
+      _updateSelected((e) => e is TextElement && e.font != value
+          ? ElementRenderer.relayoutText(e, font: value)
+          : e);
+    }
+    notifyListeners();
+  }
+
   /// Cỡ chữ cho chữ mới, đi theo thanh trượt độ dày (3 → 20px).
   double get textFontSize => (14 + _width * 2).clamp(14.0, 64.0);
 
@@ -283,7 +436,18 @@ class DrawingController extends ChangeNotifier {
     if (_tool == value) return;
     _tool = value;
     // Đổi sang công cụ vẽ → bỏ chọn ảnh (vẽ đè lên ảnh không kéo lệch ảnh).
-    if (value != DrawingTool.select) _setSelectedImage(null);
+    // Chỉ công cụ Chọn / Chữ giữ vùng chọn; công cụ vẽ thì vẽ đè lên.
+    // Mẫu hình chỉ thao tác bằng công cụ Chọn (công cụ Chữ / Code bấm lên
+    // hình để ghi chú, không kéo lệch hình).
+    final keeps = value == DrawingTool.select ||
+        value == DrawingTool.text ||
+        value == DrawingTool.code;
+    final selectOnly = selectedElement is MathStampElement ||
+        selectedElement is SimElement ||
+        selectedElement is ArrayElement;
+    if (!keeps || (value != DrawingTool.select && selectOnly)) {
+      _setSelected(null);
+    }
     notifyListeners();
   }
 
@@ -326,15 +490,16 @@ class DrawingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  ImageHover _imageHover = ImageHover.none;
+  SelectionHover _selectionHover = SelectionHover.none;
 
-  /// Con trỏ đang ở trên ảnh / nút góc (đổi hình con trỏ chuột).
-  ImageHover get imageHover =>
-      _dragImage != null && _dragCorner == null ? ImageHover.move : _imageHover;
+  /// Con trỏ đang ở trên chữ / ảnh / tay nắm (đổi hình con trỏ chuột).
+  SelectionHover get selectionHover => _dragHandle == SelectionHandle.body
+      ? SelectionHover.move
+      : _selectionHover;
 
-  set imageHover(ImageHover value) {
-    if (_imageHover == value) return;
-    _imageHover = value;
+  set selectionHover(SelectionHover value) {
+    if (_selectionHover == value) return;
+    _selectionHover = value;
     notifyListeners();
   }
 
@@ -345,9 +510,8 @@ class DrawingController extends ChangeNotifier {
       active.points.isNotEmpty ||
       _shapeStart != null ||
       _erasing ||
-      _moveIndex != null ||
       _resizeIndex != null ||
-      _dragImage != null ||
+      _dragIndex != null ||
       isEditingText;
 
   // ---------------------------------------------------------------- Bút
@@ -607,9 +771,6 @@ class DrawingController extends ChangeNotifier {
   // ------------------------------------------------------------- Văn bản
 
   int _sessionId = 0;
-  int? _moveIndex;
-  TextElement? _moveOriginal;
-  Offset _moveStart = Offset.zero;
 
   /// Chữ trên cùng nằm dưới điểm [world], hoặc null.
   int? textIndexAt(Offset world) {
@@ -627,6 +788,7 @@ class DrawingController extends ChangeNotifier {
   /// Mở ô gõ chữ: sửa chữ tại [index], hoặc tạo chữ mới tại [at].
   void startTextEdit({int? index, required Offset at}) {
     if (isEditingText) commitTextEdit();
+    textInput.language = null;
     if (index != null) {
       final t = _elements[index] as TextElement;
       textInput.value = TextEditingValue(
@@ -640,6 +802,8 @@ class DrawingController extends ChangeNotifier {
         y: t.y,
         fontSize: t.fontSize,
         color: t.color,
+        font: t.font,
+        textBox: t.boxWidth,
       );
     } else {
       final fontSize = textFontSize;
@@ -651,13 +815,17 @@ class DrawingController extends ChangeNotifier {
         y: at.dy - fontSize * ElementRenderer.textLineHeight / 2,
         fontSize: fontSize,
         color: _color,
+        font: _textFont,
       );
     }
+    _syncSelection(); // ẩn khung chọn trong lúc gõ
+    notifyListeners(); // thanh tùy chọn hiện kiểu chữ của chữ đang sửa
   }
 
   /// Mở ô gõ giá trị cho ô [cell] của Array tại [arrayIndex].
   void startCellEdit(int arrayIndex, int cell) {
     if (isEditingText) commitTextEdit();
+    textInput.language = null;
     final a = _elements[arrayIndex] as ArrayElement;
     final value = a.values[cell];
     textInput.value = TextEditingValue(
@@ -685,6 +853,12 @@ class DrawingController extends ChangeNotifier {
     textEdit.value = null;
     final text = textInput.text;
 
+    final simIndex = s.simIndex;
+    if (simIndex != null && s.cell != null) {
+      _commitSimCell(simIndex, s.cell!, text.trim());
+      return;
+    }
+
     final arrayIndex = s.arrayIndex;
     final cell = s.cell;
     if (arrayIndex != null && cell != null) {
@@ -696,16 +870,27 @@ class DrawingController extends ChangeNotifier {
       return;
     }
 
+    if (s.isCode) {
+      _commitCode(s, text);
+      return;
+    }
+
     final index = s.index;
     if (text.trim().isEmpty) {
       if (index != null) {
         final removed = _elements.removeAt(index);
+        _setSelected(null);
         _push(RemoveElementsCommand([RemovedElement(index, removed)]));
+      } else {
+        _syncSelection();
+        notifyListeners();
       }
       return;
     }
 
-    final size = ElementRenderer.measureText(text, s.fontSize);
+    final size = ElementRenderer.measureText(text, s.fontSize,
+        font: s.font,
+        maxWidth: ElementRenderer.textWrapWidth(s.x, s.fontSize, s.textBox));
     final element = TextElement(
       x: s.x,
       y: s.y,
@@ -714,95 +899,351 @@ class DrawingController extends ChangeNotifier {
       color: s.color,
       width: size.width,
       height: size.height,
+      font: s.font,
+      boxWidth: s.textBox,
     );
     if (index == null) {
       _execute(AddElementCommand(element));
-    } else {
-      final old = _elements[index] as TextElement;
-      if (old.text == text) return;
+      _syncSelection();
+      return;
+    }
+    // Sửa chữ có sẵn (bấm đúp) → xong vẫn giữ chọn khối chữ đó.
+    final old = _elements[index] as TextElement;
+    if (old.text != text || old.font != s.font) {
       _execute(UpdateElementCommand(index, old, element));
     }
+    _setSelected(index);
+    notifyListeners();
   }
 
-  void beginMoveText(int index, Offset worldStart) {
-    _moveIndex = index;
-    _moveOriginal = _elements[index] as TextElement;
-    _moveStart = worldStart;
+  // ------------------------------------------------------------- Khối code
+
+  CodeLanguage _codeLanguage = CodeLanguage.cpp;
+
+  /// Ngôn ngữ cho khối code mới (theo khối vừa dùng gần nhất).
+  CodeLanguage get codeLanguage => _codeLanguage;
+
+  /// Mở ô gõ code: sửa khối [index], hoặc khối mới tại [at].
+  void startCodeEdit({int? index, required Offset at, CodeLanguage? language}) {
+    if (isEditingText) commitTextEdit();
+    if (index != null) {
+      final c = _elements[index] as CodeBlockElement;
+      textInput
+        ..language = c.language
+        ..value = TextEditingValue(
+          text: c.code,
+          selection: TextSelection.collapsed(offset: c.code.length),
+        );
+      textEdit.value = TextEditSession(
+        id: ++_sessionId,
+        index: index,
+        x: c.x,
+        y: c.y,
+        fontSize: c.fontSize,
+        color: 0,
+        textBox: c.boxWidth,
+        language: c.language,
+      );
+    } else {
+      final lang = language ?? _codeLanguage;
+      textInput
+        ..language = lang
+        ..clear();
+      const fs = CodeBlockElement.defaultFontSize;
+      final x = at.dx
+          .clamp(0.0, math.max(0.0, PageLayout.pageWidth - fs * 16))
+          .toDouble();
+      textEdit.value = TextEditSession(
+        id: ++_sessionId,
+        x: x,
+        // Điểm bấm nằm giữa thanh tiêu đề.
+        y: at.dy - fs,
+        fontSize: fs,
+        color: 0,
+        language: lang,
+      );
+    }
+    _syncSelection();
+    notifyListeners();
   }
 
-  void moveTextTo(Offset world) {
-    final i = _moveIndex;
-    final original = _moveOriginal;
-    if (i == null || original == null) return;
-    final d = world - _moveStart;
-    _elements[i] =
-        original.copyWith(x: original.x + d.dx, y: original.y + d.dy);
-    revision.value++;
+  /// Bỏ dòng trống / khoảng trắng thừa ở cuối code.
+  static String _trimCode(String code) =>
+      code.replaceFirst(RegExp(r'\s+$'), '');
+
+  void _commitCode(TextEditSession s, String text) {
+    final index = s.index;
+    final code = _trimCode(text);
+    if (code.trim().isEmpty) {
+      if (index != null) {
+        final removed = _elements.removeAt(index);
+        _setSelected(null);
+        _push(RemoveElementsCommand([RemovedElement(index, removed)]));
+      } else {
+        _syncSelection();
+        notifyListeners();
+      }
+      return;
+    }
+    final lang = s.language!;
+    final size = CodeBlockRenderer.measure(code, lang, s.fontSize,
+        x: s.x, boxWidth: s.textBox);
+    final element = CodeBlockElement(
+      x: s.x,
+      y: s.y,
+      code: code,
+      language: lang,
+      fontSize: s.fontSize,
+      width: size.width,
+      height: size.height,
+      boxWidth: s.textBox,
+    );
+    if (index == null) {
+      _execute(AddElementCommand(element));
+      _setSelected(_elements.length - 1);
+      notifyListeners();
+      return;
+    }
+    final old = _elements[index] as CodeBlockElement;
+    if (old.code != code) {
+      _execute(UpdateElementCommand(index, old, element));
+    }
+    _setSelected(index);
+    notifyListeners();
   }
 
-  void endMoveText() {
-    final i = _moveIndex;
-    final original = _moveOriginal;
-    _moveIndex = null;
-    _moveOriginal = null;
-    if (i == null || original == null) return;
-    final current = _elements[i];
-    if (identical(current, original)) return;
-    _push(UpdateElementCommand(i, original, current));
+  /// Khối code đang chọn, hoặc null.
+  CodeBlockElement? get selectedCode {
+    final e = selectedElement;
+    return e is CodeBlockElement ? e : null;
   }
 
-  // ---------------------------------------------------------------- Ảnh
+  /// Đổi ngôn ngữ khối code đang chọn — 1 bước Undo.
+  void setSelectedCodeLanguage(CodeLanguage language) {
+    _codeLanguage = language;
+    _updateSelected((e) => e is CodeBlockElement && e.language != language
+        ? CodeBlockRenderer.relayout(e, language: language)
+        : e);
+    notifyListeners();
+  }
 
-  /// Vùng bắt nút kéo góc ảnh (pixel màn hình).
-  static const double imageHandleTolerance = 8;
+  /// Gọi khi bấm [Copy] của khối code (FileActions chép vào clipboard).
+  void Function(String text)? onCopyText;
 
-  int? _selectedImage;
-  int? _dragImage;
-  ImageElement? _dragOriginal;
-  int? _dragCorner;
+  /// Chép code của khối đang chọn.
+  void copySelectedCode() {
+    final c = selectedCode;
+    if (c != null) onCopyText?.call(c.code);
+  }
+
+  /// Nút [Copy] trên thanh tiêu đề khối code dưới điểm [p] → chỉ số khối.
+  int? codeCopyButtonAt(Offset p) {
+    final tol = 2 / camera.scale;
+    for (var i = _elements.length - 1; i >= 0; i--) {
+      final e = _elements[i];
+      if (e is CodeBlockElement &&
+          CodeBlockRenderer.copyButtonRect(e).inflate(tol).contains(p)) {
+        return i;
+      }
+    }
+    return null;
+  }
+
+  /// Bấm [Copy] của khối [index].
+  void copyCodeAt(int index) {
+    final e = _elements[index];
+    if (e is CodeBlockElement) onCopyText?.call(e.code);
+  }
+
+  /// [Chuyển thành Code]: khối chữ đang chọn → khối code (giữ vị trí,
+  /// ngôn ngữ tự nhận diện, mặc định C++) — 1 bước Undo.
+  void convertSelectedTextToCode() => _updateSelected((e) {
+        if (e is! TextElement) return e;
+        final lang = CodeLanguage.byName(
+            detectCodeLanguage(e.text) ?? _codeLanguage.name);
+        final fs = e.fontSize
+            .clamp(CodeBlockElement.minFontSize, CodeBlockElement.maxFontSize)
+            .toDouble();
+        final size = CodeBlockRenderer.measure(e.text, lang, fs, x: e.x);
+        return CodeBlockElement(
+          x: e.x,
+          y: e.y,
+          code: e.text,
+          language: lang,
+          fontSize: fs,
+          width: size.width,
+          height: size.height,
+        );
+      });
+
+  /// [Chuyển về Chữ]: khối code đang chọn → khối chữ thường — 1 bước Undo.
+  void convertSelectedCodeToText() => _updateSelected((e) {
+        if (e is! CodeBlockElement) return e;
+        final fs = e.fontSize
+            .clamp(TextElement.minFontSize, TextElement.maxFontSize)
+            .toDouble();
+        final wrap = ElementRenderer.textWrapWidth(e.x, fs);
+        final size = ElementRenderer.measureText(e.code, fs, maxWidth: wrap);
+        return TextElement(
+          x: e.x,
+          y: e.y,
+          text: e.code,
+          fontSize: fs,
+          color: _color,
+          width: size.width,
+          height: size.height,
+        );
+      });
+
+  /// Kéo di chuyển chữ [index] (= kéo thân khung chọn).
+  void beginMoveText(int index, Offset worldStart) =>
+      beginDrag(index, worldStart, SelectionHandle.body);
+
+  void moveTextTo(Offset world) => dragTo(world);
+
+  void endMoveText() => endDrag();
+
+  // ------------------------------------------------------ Chọn chữ / ảnh
+
+  /// Vùng bắt tay nắm khung chọn (pixel màn hình).
+  static const double handleTolerance = 8;
+
+  /// Bước cỡ chữ của nút [−] / [+] trên thanh nổi.
+  static const double fontStep = 2;
+
+  /// Bước phóng to / thu nhỏ ảnh của nút [−] / [+].
+  static const double imageScaleStep = 1.15;
+
+  static const List<SelectionHandle> _corners = <SelectionHandle>[
+    SelectionHandle.topLeft,
+    SelectionHandle.topRight,
+    SelectionHandle.bottomRight,
+    SelectionHandle.bottomLeft,
+  ];
+
+  int? _selected;
+  int? _dragIndex;
+  CanvasElement? _dragOriginal;
+  SelectionHandle? _dragHandle;
   Offset _dragStart = Offset.zero;
 
-  /// Chỉ số ảnh đang chọn trên trang đang chọn, hoặc null.
-  int? get selectedImage {
-    final i = _selectedImage;
-    if (i == null || i >= _elements.length || _elements[i] is! ImageElement) {
+  /// Nhãn con trỏ đang kéo (mảng mô phỏng), null = kéo khung.
+  String? _dragPointer;
+
+  /// Ô đang chọn trong đối tượng mô phỏng đang chọn (xem [simFocus]).
+  int? _simFocus;
+
+  /// Bấm đúp ảnh → xin thay ảnh khác ([FileActions] mở hộp thoại chọn file).
+  void Function(int index)? onReplaceImage;
+
+  /// Chữ, ảnh và mẫu hình học chọn được (Array / nét / hình có thao tác
+  /// riêng).
+  static bool isSelectable(CanvasElement e) =>
+      e is TextElement ||
+      e is CodeBlockElement ||
+      e is ImageElement ||
+      e is MathStampElement ||
+      e is SimElement ||
+      e is ArrayElement;
+
+  /// Chỉ số chữ / ảnh đang chọn trên trang đang chọn, hoặc null.
+  int? get selectedIndex {
+    final i = _selected;
+    if (i == null || i >= _elements.length || !isSelectable(_elements[i])) {
       return null;
     }
     return i;
   }
 
-  ImageElement? get _selectedImageElement {
-    final i = selectedImage;
-    return i == null ? null : _elements[i] as ImageElement;
+  CanvasElement? get selectedElement {
+    final i = selectedIndex;
+    return i == null ? null : _elements[i];
   }
 
-  /// Chọn ảnh tại [index] (null = bỏ chọn).
-  void selectImage(int? index) {
+  /// Đang kéo di chuyển / đổi cỡ đối tượng đang chọn.
+  bool get dragging => _dragIndex != null;
+
+  /// Chọn chữ / ảnh tại [index] (null = bỏ chọn).
+  void select(int? index) {
     if (index != null &&
         (index < 0 ||
             index >= _elements.length ||
-            _elements[index] is! ImageElement)) {
+            !isSelectable(_elements[index]))) {
       index = null;
     }
-    if (index == _selectedImage) return;
-    _setSelectedImage(index);
+    if (index == _selected) return;
+    _setSelected(index);
     notifyListeners();
   }
 
-  void _setSelectedImage(int? index) {
-    _selectedImage = index;
+  void _setSelected(int? index) {
+    if (index != _selected) _simFocus = null;
+    _selected = index;
     _syncSelection();
   }
 
-  /// Cập nhật khung chọn trên lớp động theo ảnh đang chọn.
+  /// Khung chọn của [e] (tọa độ trang): chữ → khung cố định hoặc dòng dài
+  /// nhất; ảnh → khung ảnh.
+  static Rect frameOf(CanvasElement e) => switch (e) {
+        TextElement t => Rect.fromLTWH(t.x, t.y, t.frameWidth, t.height),
+        CodeBlockElement c => Rect.fromLTWH(c.x, c.y, c.width, c.height),
+        ImageElement i => Rect.fromLTWH(i.x, i.y, i.width, i.height),
+        MathStampElement m => Rect.fromLTWH(m.x, m.y, m.width, m.height),
+        SimElement s => Rect.fromLTWH(s.x, s.y, s.width, s.height),
+        ArrayElement a => Rect.fromLTWH(a.x, a.y, a.width, a.height),
+        _ => Rect.zero,
+      };
+
+  /// Cập nhật khung chọn trên lớp động (ẩn khi đang gõ chữ).
   void _syncSelection() {
-    final e = _selectedImageElement;
+    final e = isEditingText ? null : selectedElement;
+    final focus = simFocus;
+    Rect? cellFocus;
+    if (e is SimElement && focus != null) {
+      final b = simCellBox(e, focus);
+      cellFocus = Rect.fromLTWH(b.x, b.y, b.width, b.height);
+    }
     active.setSelection(
-        e == null ? null : Rect.fromLTWH(e.x, e.y, e.width, e.height));
+      e == null ? null : frameOf(e),
+      style: switch (e) {
+        TextElement() || CodeBlockElement() => SelectionStyle.text,
+        MathStampElement() => SelectionStyle.stamp,
+        SimElement() => SelectionStyle.sim,
+        ArrayElement() => SelectionStyle.frame,
+        _ => SelectionStyle.image,
+      },
+      cellFocus: cellFocus,
+    );
   }
 
-  /// Ảnh trên cùng chứa điểm [p], hoặc null.
-  int? imageAt(Offset p) {
+  /// Chữ, mẫu hình hoặc ảnh trên cùng dưới điểm [p]. Chữ được ưu tiên (ghi
+  /// chú đặt lên hình), rồi tới mẫu hình, ảnh luôn ở lớp dưới cùng.
+  ///
+  /// [includeStamps] = false (công cụ Chữ): bấm lên mẫu hình để gõ chữ ghi
+  /// chú thay vì chọn hình.
+  int? selectableAt(Offset p, {bool includeStamps = true}) {
+    final tolerance = 4 / camera.scale;
+    for (var i = _elements.length - 1; i >= 0; i--) {
+      final e = _elements[i];
+      if (e is TextElement && frameOf(e).inflate(tolerance).contains(p)) {
+        return i;
+      }
+    }
+    for (var i = _elements.length - 1; i >= 0; i--) {
+      final e = _elements[i];
+      if (e is CodeBlockElement && e.contains(p.dx, p.dy)) return i;
+    }
+    if (includeStamps) {
+      for (var i = _elements.length - 1; i >= 0; i--) {
+        final e = _elements[i];
+        if (e is SimElement && e.contains(p.dx, p.dy)) return i;
+        if (e is ArrayElement && e.cellAt(p.dx, p.dy) != null) return i;
+      }
+      for (var i = _elements.length - 1; i >= 0; i--) {
+        final e = _elements[i];
+        if (e is MathStampElement && e.contains(p.dx, p.dy)) return i;
+      }
+    }
     for (var i = _elements.length - 1; i >= 0; i--) {
       final e = _elements[i];
       if (e is ImageElement && e.contains(p.dx, p.dy)) return i;
@@ -810,70 +1251,118 @@ class DrawingController extends ChangeNotifier {
     return null;
   }
 
-  /// Nút góc (0..3) của ảnh đang chọn dưới điểm [p], hoặc null.
-  int? selectedImageCornerAt(Offset p) {
-    final e = _selectedImageElement;
-    if (e == null) return null;
-    return cornerAt((x: e.x, y: e.y, width: e.width, height: e.height), p.dx,
-        p.dy, imageHandleTolerance / camera.scale);
+  /// Tay nắm của đối tượng đang chọn dưới điểm [p], hoặc null.
+  ///
+  /// - Ảnh: 4 góc (đổi cỡ giữ tỉ lệ), thân (di chuyển).
+  /// - Mẫu hình: 4 góc (kéo tự do; Shift giữ tỉ lệ), 4 giữa cạnh (chỉ đổi
+  ///   chiều rộng hoặc chiều cao), thân.
+  /// - Chữ: góc dưới-phải (cỡ chữ), cạnh phải (bề ngang khung), thân.
+  SelectionHandle? selectionHandleAt(Offset p) {
+    final e = selectedElement;
+    if (e == null || isEditingText) return null;
+    final tol = handleTolerance / camera.scale;
+    final r = frameOf(e);
+    if (e is MathStampElement) {
+      final c = cornerAt(
+          (x: r.left, y: r.top, width: r.width, height: r.height),
+          p.dx,
+          p.dy,
+          tol);
+      if (c != null) return _corners[c];
+      final inX = p.dx >= r.left - tol && p.dx <= r.right + tol;
+      final inY = p.dy >= r.top - tol && p.dy <= r.bottom + tol;
+      if (inY && (p.dx - r.left).abs() <= tol) return SelectionHandle.leftEdge;
+      if (inY && (p.dx - r.right).abs() <= tol) {
+        return SelectionHandle.rightEdge;
+      }
+      if (inX && (p.dy - r.top).abs() <= tol) return SelectionHandle.topEdge;
+      if (inX && (p.dy - r.bottom).abs() <= tol) {
+        return SelectionHandle.bottomEdge;
+      }
+      return r.contains(p) ? SelectionHandle.body : null;
+    }
+    if (e is ImageElement) {
+      final c = cornerAt(
+          (x: r.left, y: r.top, width: r.width, height: r.height),
+          p.dx,
+          p.dy,
+          tol);
+      if (c != null) return _corners[c];
+      return r.contains(p) ? SelectionHandle.body : null;
+    }
+    if (e is ArrayElement) {
+      return r.contains(p) ? SelectionHandle.body : null;
+    }
+    if (e is SimElement) {
+      if ((p.dx - r.right).abs() <= tol && (p.dy - r.bottom).abs() <= tol) {
+        return SelectionHandle.bottomRight;
+      }
+      return r.contains(p) ? SelectionHandle.body : null;
+    }
+    if ((p.dx - r.right).abs() <= tol && (p.dy - r.bottom).abs() <= tol) {
+      return SelectionHandle.bottomRight;
+    }
+    if ((p.dx - r.right).abs() <= tol &&
+        p.dy >= r.top - tol &&
+        p.dy <= r.bottom + tol) {
+      return SelectionHandle.rightEdge;
+    }
+    return r.inflate(tol).contains(p) ? SelectionHandle.body : null;
   }
 
-  /// Điểm [p] nằm trên ảnh đang chọn.
-  bool selectedImageContains(Offset p) =>
-      _selectedImageElement?.contains(p.dx, p.dy) ?? false;
-
-  /// Chèn ảnh vào trang đang chọn (1 bước Undo) và chọn luôn ảnh đó để chỉnh
-  /// vị trí / cỡ ngay; công cụ hiện tại giữ nguyên.
-  void insertImage(ImageElement image) {
-    if (isEditingText) commitTextEdit();
-    if (_busy) return;
-    _execute(AddElementCommand(image));
-    selectImage(_elements.length - 1);
-  }
-
-  /// Bắt đầu kéo ảnh [index]: di chuyển, hoặc đổi cỡ nếu có [corner].
-  void beginImageDrag(int index, Offset start, {int? corner}) {
+  /// Bắt đầu kéo [index] bằng tay nắm [handle] (chọn luôn đối tượng đó).
+  void beginDrag(int index, Offset start, SelectionHandle handle) {
+    if (index < 0 || index >= _elements.length) return;
     final e = _elements[index];
-    if (e is! ImageElement) return;
-    _dragImage = index;
+    if (!isSelectable(e)) return;
+    _dragIndex = index;
     _dragOriginal = e;
     _dragStart = start;
-    _dragCorner = corner;
-    _setSelectedImage(index);
+    _dragHandle = handle;
+    _setSelected(index);
+    _dragPointer = null;
+    if (e is SimElement && handle == SelectionHandle.body) {
+      // Bấm vào con trỏ → kéo con trỏ; bấm vào ô → chọn ô (thanh nổi đổi
+      // màu ô đó); kéo tiếp → di chuyển cả khung.
+      _dragPointer = e is SimArray
+          ? pointerAt(e, start.dx, start.dy, tolerance: 3 / camera.scale)
+          : null;
+      if (_dragPointer == null) {
+        _simFocus = simCellAt(e, start.dx, start.dy);
+        _syncSelection();
+      }
+    }
     notifyListeners();
   }
 
-  void dragImageTo(Offset p) {
-    final i = _dragImage;
+  /// Kéo tới [p]. [keepAspect] (giữ Shift): tay nắm góc của mẫu hình giữ
+  /// nguyên tỉ lệ khung.
+  void dragTo(Offset p, {bool keepAspect = false}) {
+    final i = _dragIndex;
     final o = _dragOriginal;
-    if (i == null || o == null) return;
-    final corner = _dragCorner;
-    final ImageElement next;
-    if (corner == null) {
-      final d = p - _dragStart;
-      next = o.copyWith(x: o.x + d.dx, y: o.y + d.dy);
-    } else {
-      final r = resizeKeepingAspect(
-        (x: o.x, y: o.y, width: o.width, height: o.height),
-        corner,
-        p.dx,
-        p.dy,
-        minSide: ImageElement.minSide,
-      );
-      next = o.copyWith(x: r.x, y: r.y, width: r.width, height: r.height);
-    }
-    _elements[i] = next;
+    final h = _dragHandle;
+    if (i == null || o == null || h == null) return;
+    _elements[i] = switch (o) {
+      ImageElement img => _draggedImage(img, h, p),
+      TextElement t => _draggedText(t, h, p),
+      CodeBlockElement c => _draggedCode(c, h, p),
+      MathStampElement m => _draggedStamp(m, h, p, keepAspect: keepAspect),
+      SimElement s => _draggedSim(s, h, p),
+      ArrayElement a => _draggedArray(a, p),
+      _ => o,
+    };
     revision.value++;
     _syncSelection();
   }
 
   /// Thả chuột: 1 bước Undo cho cả lượt kéo (không đổi gì → không ghi).
-  void endImageDrag() {
-    final i = _dragImage;
+  void endDrag() {
+    final i = _dragIndex;
     final original = _dragOriginal;
-    _dragImage = null;
+    _dragIndex = null;
     _dragOriginal = null;
-    _dragCorner = null;
+    _dragHandle = null;
+    _dragPointer = null;
     if (i == null || original == null) return;
     final current = _elements[i];
     if (identical(current, original)) {
@@ -883,14 +1372,367 @@ class DrawingController extends ChangeNotifier {
     _push(UpdateElementCommand(i, original, current));
   }
 
-  /// Xóa ảnh đang chọn (Delete) — 1 bước Undo.
-  bool deleteSelectedImage() {
-    final i = selectedImage;
+  /// Vị trí ngang kẹp trong lề trái / phải trang cho khung rộng [width].
+  static double _clampX(double x, double width) {
+    final max = PageLayout.pageWidth - width;
+    return x.clamp(math.min(0.0, max), math.max(0.0, max)).toDouble();
+  }
+
+  ImageElement _draggedImage(ImageElement o, SelectionHandle h, Offset p) {
+    if (h == SelectionHandle.body) {
+      final d = p - _dragStart;
+      return o.copyWith(x: _clampX(o.x + d.dx, o.width), y: o.y + d.dy);
+    }
+    final r = resizeKeepingAspect(
+      (x: o.x, y: o.y, width: o.width, height: o.height),
+      _corners.indexOf(h),
+      p.dx,
+      p.dy,
+      minSide: ImageElement.minSide,
+    );
+    return o.copyWith(x: r.x, y: r.y, width: r.width, height: r.height);
+  }
+
+  MathStampElement _draggedStamp(
+      MathStampElement o, SelectionHandle h, Offset p,
+      {required bool keepAspect}) {
+    if (h == SelectionHandle.body) {
+      final d = p - _dragStart;
+      return o.copyWith(x: _clampX(o.x + d.dx, o.width), y: o.y + d.dy);
+    }
+    final box = (x: o.x, y: o.y, width: o.width, height: o.height);
+    final BoxRect r;
+    if (h.isCorner && keepAspect) {
+      r = resizeKeepingAspect(box, _corners.indexOf(h), p.dx, p.dy,
+          minSide: MathStampElement.minSide);
+    } else {
+      // Kéo tự do: cạnh → 1 chiều; góc → cả 2 chiều độc lập.
+      r = resizeEdges(
+        box,
+        p.dx,
+        p.dy,
+        left: h == SelectionHandle.leftEdge ||
+            h == SelectionHandle.topLeft ||
+            h == SelectionHandle.bottomLeft,
+        right: h == SelectionHandle.rightEdge ||
+            h == SelectionHandle.topRight ||
+            h == SelectionHandle.bottomRight,
+        top: h == SelectionHandle.topEdge ||
+            h == SelectionHandle.topLeft ||
+            h == SelectionHandle.topRight,
+        bottom: h == SelectionHandle.bottomEdge ||
+            h == SelectionHandle.bottomLeft ||
+            h == SelectionHandle.bottomRight,
+        minWidth: MathStampElement.minSide,
+        minHeight: MathStampElement.minSide,
+      );
+    }
+    return o.copyWith(x: r.x, y: r.y, width: r.width, height: r.height);
+  }
+
+  TextElement _draggedText(TextElement o, SelectionHandle h, Offset p) {
+    switch (h) {
+      case SelectionHandle.rightEdge:
+        // Kéo cạnh phải: đổi bề ngang khung, chữ tự xuống dòng lại.
+        final max = math.max(o.fontSize, PageLayout.pageWidth - o.x);
+        final box = (p.dx - o.x).clamp(math.min(o.fontSize * 2, max), max);
+        return ElementRenderer.relayoutText(o, boxWidth: box.toDouble());
+      case SelectionHandle.bottomRight:
+        // Kéo góc dưới-phải: phóng to / thu nhỏ cỡ chữ (khung co giãn theo).
+        final scale =
+            math.max((p.dx - o.x) / o.frameWidth, (p.dy - o.y) / o.height);
+        final fs = (o.fontSize * scale)
+            .clamp(TextElement.minFontSize, TextElement.maxFontSize)
+            .toDouble();
+        final box = o.boxWidth;
+        return ElementRenderer.relayoutText(
+          o,
+          fontSize: fs,
+          boxWidth: box == null
+              ? null
+              : math.min(box * fs / o.fontSize, PageLayout.pageWidth - o.x),
+        );
+      case SelectionHandle.body:
+      case SelectionHandle.topLeft:
+      case SelectionHandle.topRight:
+      case SelectionHandle.bottomLeft:
+      case SelectionHandle.leftEdge:
+      case SelectionHandle.topEdge:
+      case SelectionHandle.bottomEdge:
+        final d = p - _dragStart;
+        // Chữ tự xuống dòng: chừa lề phải để kéo không làm chữ wrap thêm.
+        final width = o.boxWidth ?? o.width + ElementRenderer.textRightPadding;
+        return ElementRenderer.relayoutText(o,
+            x: _clampX(o.x + d.dx, width), y: o.y + d.dy);
+    }
+  }
+
+  CodeBlockElement _draggedCode(
+      CodeBlockElement o, SelectionHandle h, Offset p) {
+    switch (h) {
+      case SelectionHandle.rightEdge:
+        // Kéo cạnh phải: đổi bề ngang khung, dòng dài tự xuống dòng lại.
+        final max = math.max(o.fontSize * 8, PageLayout.pageWidth - o.x);
+        final box = (p.dx - o.x).clamp(math.min(o.fontSize * 8, max), max);
+        return CodeBlockRenderer.relayout(o, boxWidth: box.toDouble());
+      case SelectionHandle.bottomRight:
+        // Kéo góc dưới-phải: cỡ chữ code 12–48 (khung co giãn theo).
+        final scale = math.max((p.dx - o.x) / o.width, (p.dy - o.y) / o.height);
+        final fs = (o.fontSize * scale)
+            .clamp(CodeBlockElement.minFontSize, CodeBlockElement.maxFontSize)
+            .toDouble();
+        final box = o.boxWidth;
+        return CodeBlockRenderer.relayout(
+          o,
+          fontSize: fs,
+          boxWidth: box == null
+              ? null
+              : math.min(box * fs / o.fontSize, PageLayout.pageWidth - o.x),
+        );
+      case SelectionHandle.body:
+      case SelectionHandle.topLeft:
+      case SelectionHandle.topRight:
+      case SelectionHandle.bottomLeft:
+      case SelectionHandle.leftEdge:
+      case SelectionHandle.topEdge:
+      case SelectionHandle.bottomEdge:
+        final d = p - _dragStart;
+        final width = o.boxWidth ?? o.width + ElementRenderer.textRightPadding;
+        return CodeBlockRenderer.relayout(o,
+            x: _clampX(o.x + d.dx, width), y: o.y + d.dy);
+    }
+  }
+
+  /// Thay đối tượng đang chọn bằng [update] — 1 bước Undo, giữ nguyên chọn.
+  void _updateSelected(CanvasElement Function(CanvasElement e) update) {
+    final i = selectedIndex;
+    if (i == null || _busy) return;
+    final old = _elements[i];
+    final next = update(old);
+    if (identical(next, old)) return;
+    _execute(UpdateElementCommand(i, old, next));
+    _syncSelection();
+  }
+
+  /// Xóa chữ / ảnh đang chọn (Delete) — 1 bước Undo.
+  bool deleteSelected() {
+    final i = selectedIndex;
     if (i == null || _busy) return false;
     final removed = _elements.removeAt(i);
-    _setSelectedImage(null);
+    _setSelected(null);
     _push(RemoveElementsCommand([RemovedElement(i, removed)]));
     return true;
+  }
+
+  /// Esc: đang gõ → xác nhận; đang chọn → bỏ chọn; Tổng quan → về Viết.
+  void escape() {
+    if (isEditingText) {
+      commitTextEdit();
+    } else if (selectedIndex != null) {
+      select(null);
+    } else {
+      overview = false;
+    }
+  }
+
+  /// Bấm đúp đối tượng [index]: chữ → sửa nội dung tại chỗ; ảnh → thay ảnh.
+  void activate(int index) {
+    if (index < 0 || index >= _elements.length) return;
+    final e = _elements[index];
+    if (e is TextElement) {
+      startTextEdit(index: index, at: Offset(e.x, e.y));
+    } else if (e is CodeBlockElement) {
+      startCodeEdit(index: index, at: Offset(e.x, e.y));
+    } else if (e is ImageElement) {
+      select(index);
+      onReplaceImage?.call(index);
+    } else {
+      select(index);
+    }
+  }
+
+  // ----- Chữ đang chọn (thanh nổi)
+
+  /// Chữ đang chọn, hoặc null.
+  TextElement? get selectedText {
+    final e = selectedElement;
+    return e is TextElement ? e : null;
+  }
+
+  /// [−] / [+]: đổi cỡ chữ [steps] × [fontStep] (10–96px).
+  void stepSelectedFontSize(int steps) => _updateSelected((e) {
+        if (e is CodeBlockElement) {
+          final fs = (e.fontSize + steps * fontStep)
+              .clamp(CodeBlockElement.minFontSize, CodeBlockElement.maxFontSize)
+              .toDouble();
+          return fs == e.fontSize
+              ? e
+              : CodeBlockRenderer.relayout(e, fontSize: fs);
+        }
+        if (e is! TextElement) return e;
+        final fs = (e.fontSize + steps * fontStep)
+            .clamp(TextElement.minFontSize, TextElement.maxFontSize)
+            .toDouble();
+        return fs == e.fontSize
+            ? e
+            : ElementRenderer.relayoutText(e, fontSize: fs);
+      });
+
+  // ----- Ảnh đang chọn (thanh nổi)
+
+  ImageElement? get selectedImage {
+    final e = selectedElement;
+    return e is ImageElement ? e : null;
+  }
+
+  /// [−] / [+]: phóng to / thu nhỏ ảnh hoặc mẫu hình quanh tâm, giữ tỉ lệ.
+  void scaleSelectedImage(double factor) => _updateSelected((e) {
+        final (minSide, frame) = switch (e) {
+          ImageElement() => (ImageElement.minSide, frameOf(e)),
+          MathStampElement() => (MathStampElement.minSide, frameOf(e)),
+          _ => (0.0, Rect.zero),
+        };
+        if (frame.isEmpty) return e;
+        final k =
+            math.max(factor, minSide / math.min(frame.width, frame.height));
+        final w = frame.width * k;
+        final h = frame.height * k;
+        final c = frame.center;
+        final x = _clampX(c.dx - w / 2, w);
+        final y = c.dy - h / 2;
+        return switch (e) {
+          ImageElement() => e.copyWith(x: x, y: y, width: w, height: h),
+          MathStampElement() => e.copyWith(x: x, y: y, width: w, height: h),
+          _ => e,
+        };
+      });
+
+  /// Xoay 90° theo chiều kim đồng hồ quanh tâm ảnh.
+  void rotateSelectedImage() => _updateSelected((e) {
+        if (e is! ImageElement) return e;
+        final c = Offset(e.x + e.width / 2, e.y + e.height / 2);
+        return e.copyWith(
+          x: _clampX(c.dx - e.height / 2, e.height),
+          y: c.dy - e.width / 2,
+          width: e.height,
+          height: e.width,
+          quarterTurns: (e.quarterTurns + 1) % 4,
+        );
+      });
+
+  /// Về cỡ gốc của ảnh (1 px = 1 đơn vị, thu nhỏ nếu to hơn trang), giữ tâm.
+  /// Ảnh chưa giải mã xong → bỏ qua.
+  void resetSelectedImageSize() => _updateSelected((e) {
+        if (e is! ImageElement) return e;
+        final image = ImageDecodeCache.get(e);
+        if (image == null) return e;
+        final pw = (e.isSideways ? image.height : image.width).toDouble();
+        final ph = (e.isSideways ? image.width : image.height).toDouble();
+        final r = placeImage(
+          pixelWidth: pw,
+          pixelHeight: ph,
+          pageWidth: PageLayout.pageWidth,
+          pageHeight: PageLayout.pageHeight,
+          centerX: e.x + e.width / 2,
+          centerY: e.y + e.height / 2,
+        );
+        return e.copyWith(x: r.x, y: r.y, width: r.width, height: r.height);
+      });
+
+  /// Thay dữ liệu ảnh [index] bằng ảnh mới [pixelWidth] × [pixelHeight]:
+  /// giữ vị trí và bề rộng, chiều cao theo tỉ lệ ảnh mới — 1 bước Undo.
+  void replaceImage(
+    int index, {
+    required String imageId,
+    required Uint8List bytes,
+    required int pixelWidth,
+    required int pixelHeight,
+  }) {
+    if (_busy || index < 0 || index >= _elements.length) return;
+    final old = _elements[index];
+    if (old is! ImageElement || pixelWidth <= 0 || pixelHeight <= 0) return;
+    final next = ImageElement(
+      imageId: imageId,
+      bytes: bytes,
+      x: old.x,
+      y: old.y,
+      width: old.width,
+      height: old.width * pixelHeight / pixelWidth,
+    );
+    _execute(UpdateElementCommand(index, old, next));
+    _setSelected(index);
+  }
+
+  /// Chèn ảnh vào trang đang chọn (1 bước Undo) và chọn luôn ảnh đó (hiện
+  /// thanh nổi để chỉnh nhanh); công cụ hiện tại giữ nguyên.
+  void insertImage(ImageElement image) => insertElement(image);
+
+  /// Chèn [element] (ảnh / chữ / code dán vào) vào trang đang chọn — 1 bước
+  /// Undo — và chọn luôn nếu chọn được.
+  void insertElement(CanvasElement element) {
+    if (isEditingText) commitTextEdit();
+    if (_busy) return;
+    _execute(AddElementCommand(element));
+    if (element is CodeBlockElement) _codeLanguage = element.language;
+    select(_elements.length - 1);
+  }
+
+  // ----- Mẫu hình học đang chọn (thanh nổi)
+
+  MathStampElement? get selectedStamp {
+    final e = selectedElement;
+    return e is MathStampElement ? e : null;
+  }
+
+  /// Bật / tắt nhãn (tên đỉnh, độ dài...) của mẫu đang chọn — 1 bước Undo.
+  void toggleSelectedStampLabels() => _updateSelected(
+      (e) => e is MathStampElement ? e.copyWith(showLabels: !e.showLabels) : e);
+
+  /// Bật / tắt đường phụ của mẫu đang chọn — 1 bước Undo.
+  void toggleSelectedStampConstruction() =>
+      _updateSelected((e) => e is MathStampElement
+          ? e.copyWith(showConstruction: !e.showConstruction)
+          : e);
+
+  /// Tỉ lệ rộng / cao chuẩn của mẫu (null nếu mẫu không có trong catalog).
+  static double? stampAspect(MathStampElement e) {
+    final f = StampCatalog.byId(e.stampId)?.figure;
+    return f == null ? null : f.width / f.height;
+  }
+
+  /// Mẫu hình đang chọn bị kéo lệch khỏi tỉ lệ chuẩn.
+  bool get selectedStampDistorted {
+    final e = selectedStamp;
+    final a = e == null ? null : stampAspect(e);
+    return a != null && ((e!.width / e.height) / a - 1).abs() > 0.005;
+  }
+
+  /// "Đặt lại tỉ lệ chuẩn": đưa mẫu đang chọn về tỉ lệ thiết kế, giữ tâm và
+  /// diện tích khung (không to / nhỏ đi đột ngột) — 1 bước Undo.
+  void resetSelectedStampAspect() => _updateSelected((e) {
+        if (e is! MathStampElement) return e;
+        final a = stampAspect(e);
+        if (a == null) return e;
+        final area = e.width * e.height;
+        var w = math.sqrt(area * a);
+        var h = w / a;
+        final k = math.max(1.0, MathStampElement.minSide / math.min(w, h));
+        w *= k;
+        h *= k;
+        final c = Offset(e.x + e.width / 2, e.y + e.height / 2);
+        return e.copyWith(
+            x: _clampX(c.dx - w / 2, w), y: c.dy - h / 2, width: w, height: h);
+      });
+
+  /// Chèn mẫu hình vào trang đang chọn (1 bước Undo), chọn luôn và chuyển
+  /// sang công cụ Chọn để kéo / đổi cỡ ngay.
+  void insertStamp(MathStampElement stamp) {
+    if (isEditingText) commitTextEdit();
+    if (_busy) return;
+    _execute(AddElementCommand(stamp));
+    _tool = DrawingTool.select;
+    select(_elements.length - 1);
+    notifyListeners();
   }
 
   // ---------------------------------------------------------- Trang
@@ -901,7 +1743,7 @@ class DrawingController extends ChangeNotifier {
     if (index == _activePage) return true;
     if (_busy) return false;
     _activePage = index;
-    _setSelectedImage(null);
+    _setSelected(null);
     notifyListeners();
     return true;
   }
@@ -957,7 +1799,7 @@ class DrawingController extends ChangeNotifier {
       _activePage = math.max(0, _activePage - 1);
     }
     camera.pageCount = _pages.length;
-    _setSelectedImage(null);
+    _setSelected(null);
     _changed();
   }
 
@@ -974,17 +1816,39 @@ class DrawingController extends ChangeNotifier {
     _shapeStart = null;
     _shapeKind = null;
     _erasing = false;
-    _moveIndex = null;
     _resizeIndex = null;
-    _dragImage = null;
+    _dragIndex = null;
     _dragOriginal = null;
-    _setSelectedImage(null);
+    _dragHandle = null;
+    _setSelected(null);
     _pages
       ..clear()
       ..addAll(pages.isEmpty ? [PageDocument()] : pages);
+    for (final p in _pages) {
+      _relayoutTexts(p.elements);
+    }
     _activePage = activePage.clamp(0, _pages.length - 1);
     camera.pageCount = _pages.length;
     _changed();
+  }
+
+  /// Đo lại mọi khối chữ / code theo font & lề phải hiện tại (file cũ đo bằng
+  /// font khác / chưa xuống dòng) để khung chọn & tẩy khớp chữ hiển thị.
+  static void _relayoutTexts(List<CanvasElement> elements) {
+    for (var i = 0; i < elements.length; i++) {
+      final e = elements[i];
+      final CanvasElement next;
+      if (e is TextElement) {
+        next = ElementRenderer.relayoutText(e);
+      } else if (e is CodeBlockElement) {
+        next = CodeBlockRenderer.relayout(e);
+      } else {
+        continue;
+      }
+      final nb = next.bounds;
+      final ob = e.bounds;
+      if (nb.right != ob.right || nb.bottom != ob.bottom) elements[i] = next;
+    }
   }
 
   /// Thay nội dung bằng một trang duy nhất chứa [elements].
@@ -997,7 +1861,7 @@ class DrawingController extends ChangeNotifier {
     if (_busy || _undoStack.isEmpty) return;
     final cmd = _undoStack.removeLast()..revert(_elements);
     _redoStack.add(cmd);
-    _setSelectedImage(null); // chỉ số có thể đã đổi
+    _setSelected(_keptSelection(cmd)); // chỉ số có thể đã đổi
     _changed();
   }
 
@@ -1005,8 +1869,17 @@ class DrawingController extends ChangeNotifier {
     if (_busy || _redoStack.isEmpty) return;
     final cmd = _redoStack.removeLast()..apply(_elements);
     _undoStack.add(cmd);
-    _setSelectedImage(null);
+    _setSelected(_keptSelection(cmd));
     _changed();
+  }
+
+  /// Sau Undo / Redo: lệnh chỉ sửa 1 đối tượng mô phỏng (chạy thuật toán
+  /// từng bước) → giữ chọn nó để bấm Ctrl+Z liên tục; còn lại → bỏ chọn.
+  int? _keptSelection(DrawCommand cmd) {
+    if (cmd is! UpdateElementCommand) return null;
+    final i = cmd.index;
+    if (i >= _elements.length || _elements[i] is! SimElement) return null;
+    return i == _selected ? i : null;
   }
 
   void _execute(DrawCommand cmd) {
@@ -1020,6 +1893,9 @@ class DrawingController extends ChangeNotifier {
     _redoStack.clear();
     _changed();
   }
+
+  /// Cho phần mở rộng (sim_interaction.dart) báo thay đổi.
+  void _notify() => notifyListeners();
 
   void _changed() {
     revision.value++;

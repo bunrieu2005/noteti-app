@@ -2,9 +2,11 @@
 import 'package:flutter/material.dart';
 
 import '../canvas/drawing_controller.dart';
+import 'selection_toolbar.dart';
 import 'theme/noteti_theme.dart';
 
-/// Màu của theme + thanh trượt độ dày nét (cũng là cỡ chữ cho chữ mới).
+/// Màu của theme + thanh trượt độ dày nét (cũng là cỡ chữ cho chữ mới);
+/// công cụ Chữ có thêm 3 nút kiểu chữ.
 class PenOptions extends StatelessWidget {
   const PenOptions({
     super.key,
@@ -46,6 +48,11 @@ class PenOptions extends StatelessWidget {
             style: Theme.of(context).textTheme.labelMedium,
           ),
         ),
+        if (controller.tool == DrawingTool.text ||
+            (controller.isEditingText && !controller.isEditingCode)) ...[
+          const SizedBox(width: 6),
+          TextFontButtons(controller: controller),
+        ],
       ],
     );
   }

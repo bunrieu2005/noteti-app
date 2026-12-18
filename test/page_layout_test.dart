@@ -8,8 +8,8 @@ import 'package:noteti/models/stroke.dart';
 import 'package:noteti/models/stroke_point.dart';
 
 void main() {
-  test('trang 16:9 xếp dọc, cách nhau gap', () {
-    expect(PageLayout.pageWidth / PageLayout.pageHeight, closeTo(16 / 9, 1e-9));
+  test('trang cố định (16:9 + 2 ô lưới) xếp dọc, cách nhau gap', () {
+    expect(PageLayout.pageHeight, 720 + 2 * 28);
     expect(PageLayout.origin(0), Offset.zero);
     expect(
         PageLayout.origin(2).dy, 2 * (PageLayout.pageHeight + PageLayout.gap));

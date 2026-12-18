@@ -66,12 +66,12 @@ void main() {
       final c = DrawingController()..tool = DrawingTool.pen;
       c.insertImage(_image());
       expect(c.elements.single, isA<ImageElement>());
-      expect(c.selectedImage, 0);
+      expect(c.selectedIndex, 0);
       expect(c.tool, DrawingTool.pen);
 
       c.undo();
       expect(c.elements, isEmpty);
-      expect(c.selectedImage, isNull);
+      expect(c.selectedIndex, isNull);
       c.redo();
       expect(c.elements.single, isA<ImageElement>());
       c.dispose();
@@ -79,10 +79,10 @@ void main() {
 
     test('kéo di chuyển ảnh = 1 bước Undo', () {
       final c = DrawingController()..insertImage(_image());
-      c.beginImageDrag(0, const Offset(150, 150));
-      c.dragImageTo(const Offset(160, 155));
-      c.dragImageTo(const Offset(200, 170));
-      c.endImageDrag();
+      c.beginDrag(0, const Offset(150, 150), SelectionHandle.body);
+      c.dragTo(const Offset(160, 155));
+      c.dragTo(const Offset(200, 170));
+      c.endDrag();
       final moved = c.elements.single as ImageElement;
       expect((moved.x, moved.y), (150.0, 120.0));
       expect((moved.width, moved.height), (200.0, 100.0));
@@ -95,11 +95,11 @@ void main() {
 
     test('kéo góc đổi cỡ giữ tỉ lệ', () {
       final c = DrawingController()..insertImage(_image());
-      final corner = c.selectedImageCornerAt(const Offset(301, 199));
-      expect(corner, 2);
-      c.beginImageDrag(0, const Offset(300, 200), corner: corner);
-      c.dragImageTo(const Offset(500, 220));
-      c.endImageDrag();
+      final handle = c.selectionHandleAt(const Offset(301, 199));
+      expect(handle, SelectionHandle.bottomRight);
+      c.beginDrag(0, const Offset(300, 200), handle!);
+      c.dragTo(const Offset(500, 220));
+      c.endDrag();
       final r = c.elements.single as ImageElement;
       expect((r.x, r.y), (100.0, 100.0));
       expect(r.width / r.height, closeTo(2, 1e-9));
@@ -112,8 +112,8 @@ void main() {
       c.undo();
       c.redo();
       expect(c.canRedo, isFalse);
-      c.beginImageDrag(0, const Offset(150, 150));
-      c.endImageDrag();
+      c.beginDrag(0, const Offset(150, 150), SelectionHandle.body);
+      c.endDrag();
       c.undo();
       expect(c.elements, isEmpty,
           reason: 'Undo phải bỏ lệnh chèn, '
@@ -127,11 +127,11 @@ void main() {
       c.insertImage(_image());
       _drawLine(c, 50);
       c.tool = DrawingTool.select;
-      c.selectImage(1);
-      expect(c.deleteSelectedImage(), isTrue);
+      c.select(1);
+      expect(c.deleteSelected(), isTrue);
       expect(c.elements.whereType<ImageElement>(), isEmpty);
       expect(c.elements, hasLength(2));
-      expect(c.deleteSelectedImage(), isFalse);
+      expect(c.deleteSelected(), isFalse);
 
       c.undo();
       expect(c.elements[1], isA<ImageElement>());
@@ -141,7 +141,7 @@ void main() {
     test('tẩy quét qua ảnh không xóa ảnh, chỉ xóa nét đè lên', () {
       final c = DrawingController()..insertImage(_image());
       c.tool = DrawingTool.pen;
-      c.selectImage(null);
+      c.select(null);
       _drawLine(c, 150); // nét cắt ngang ảnh
       c.beginErase(const Offset(150, 0));
       c.eraseTo(const Offset(150, 400));
@@ -153,20 +153,20 @@ void main() {
     test('đổi sang công cụ khác Chọn → bỏ chọn ảnh', () {
       final c = DrawingController()..tool = DrawingTool.select;
       c.insertImage(_image());
-      expect(c.selectedImage, 0);
+      expect(c.selectedIndex, 0);
       c.tool = DrawingTool.eraser;
-      expect(c.selectedImage, isNull);
+      expect(c.selectedIndex, isNull);
       c.dispose();
     });
 
-    test('imageAt chọn ảnh trên cùng, bỏ qua nét', () {
+    test('selectableAt chọn ảnh trên cùng, bỏ qua nét', () {
       final c = DrawingController()
         ..insertImage(_image(id: 'a'))
         ..insertImage(_image(id: 'b', x: 150));
       _drawLine(c, 150);
-      expect(c.imageAt(const Offset(200, 150)), 1);
-      expect(c.imageAt(const Offset(120, 150)), 0);
-      expect(c.imageAt(const Offset(20, 20)), isNull);
+      expect(c.selectableAt(const Offset(200, 150)), 1);
+      expect(c.selectableAt(const Offset(120, 150)), 0);
+      expect(c.selectableAt(const Offset(20, 20)), isNull);
       c.dispose();
     });
   });

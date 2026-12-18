@@ -1,4 +1,6 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/services.dart';
+import 'package:flutter/material.dart' show Theme;
 import 'package:flutter/widgets.dart';
 
 import '../canvas/drawing_canvas.dart';
@@ -7,6 +9,9 @@ import '../canvas/page_scroller.dart';
 import '../canvas/text_editor_overlay.dart';
 import '../storage/file_actions.dart';
 import '../storage/png_exporter.dart';
+import 'selection_toolbar.dart';
+import 'sim_picker.dart';
+import 'stamp_picker.dart';
 import 'app_settings.dart';
 import 'page_overview.dart';
 import 'theme/noteti_theme.dart';
@@ -90,18 +95,19 @@ class BoardViewport extends StatelessWidget {
                       control:
                           true): () =>
                       cam.zoomAt(cam.viewportCenter, 1 / ZoomIndicator.step),
-                  const SingleActivator(LogicalKeyboardKey.escape): () =>
-                      c.overview = false,
+                  // Bỏ chọn chữ / ảnh, hoặc thoát Tổng quan.
+                  const SingleActivator(LogicalKeyboardKey.escape): c.escape,
                   const SingleActivator(LogicalKeyboardKey.pageUp):
                       c.previousPage,
                   const SingleActivator(LogicalKeyboardKey.pageDown):
                       c.nextPage,
+                  // Dán: code → khối code, chữ → khối chữ, ảnh → ảnh.
                   const SingleActivator(LogicalKeyboardKey.keyV, control: true):
-                      files.pasteImage,
+                      files.paste,
                   const SingleActivator(LogicalKeyboardKey.delete):
-                      c.deleteSelectedImage,
+                      c.deleteSelected,
                   const SingleActivator(LogicalKeyboardKey.backspace):
-                      c.deleteSelectedImage,
+                      c.deleteSelected,
                   const SingleActivator(LogicalKeyboardKey.keyV): () =>
                       _setTool(DrawingTool.select),
                   const SingleActivator(LogicalKeyboardKey.keyH): () =>
@@ -120,12 +126,18 @@ class BoardViewport extends StatelessWidget {
                       _setTool(DrawingTool.arrow),
                   const SingleActivator(LogicalKeyboardKey.keyT): () =>
                       _setTool(DrawingTool.text),
+                  const SingleActivator(LogicalKeyboardKey.keyK): () =>
+                      _setTool(DrawingTool.code),
                   const SingleActivator(LogicalKeyboardKey.keyG):
                       settings.cycleBackground,
                   const SingleActivator(LogicalKeyboardKey.keyS): () =>
                       c.smartShape = !c.smartShape,
                   const SingleActivator(LogicalKeyboardKey.keyI):
                       settings.toggleIndices,
+                  const SingleActivator(LogicalKeyboardKey.keyM): () =>
+                      openStampLibrary(context, files),
+                  const SingleActivator(LogicalKeyboardKey.keyD): () =>
+                      openSimPicker(context, files),
                 },
                 child: Focus(
                   focusNode: focusNode,
@@ -159,6 +171,7 @@ class BoardViewport extends StatelessWidget {
                           palette: palette,
                           background: settings.background,
                           showIndices: settings.showIndices,
+                          selectionColor: Theme.of(context).colorScheme.primary,
                         ),
                       ),
                     ),
@@ -167,6 +180,9 @@ class BoardViewport extends StatelessWidget {
               ),
               // Ngoài vùng phím tắt: gõ chữ không kích hoạt đổi công cụ.
               TextEditorOverlay(controller: c, palette: palette),
+              // Thanh nổi của chữ / ảnh đang chọn (trên cùng, nhận chuột trước
+              // canvas).
+              SelectionToolbar(controller: c, files: files),
             ],
           ),
         );

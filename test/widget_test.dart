@@ -1,17 +1,26 @@
 // ignore_for_file: deprecated_member_use
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:noteti/canvas/code_editor_overlay.dart';
+import 'package:noteti/canvas/drawing_canvas.dart';
+import 'package:noteti/canvas/drawing_controller.dart';
+import 'package:noteti/canvas/page_layout.dart';
+import 'package:noteti/geometry/sim_layout.dart';
 import 'package:noteti/main.dart';
+import 'package:noteti/models/sim/sim_array.dart';
+import 'package:noteti/models/sim/sim_element.dart';
 import 'package:noteti/ui/classic/retro_box.dart';
 import 'package:noteti/ui/eraser_icon.dart';
 import 'package:noteti/ui/page_overview.dart';
+import 'package:noteti/ui/selection_toolbar.dart';
 import 'package:noteti/ui/theme/themes.dart';
 
 Future<void> _mouseDrag(WidgetTester tester, List<Offset> points) async {
-  final g = await tester.startGesture(points.first,
-      kind: PointerDeviceKind.mouse);
+  final g =
+      await tester.startGesture(points.first, kind: PointerDeviceKind.mouse);
   for (final p in points.skip(1)) {
     await g.moveTo(p);
   }
@@ -105,7 +114,8 @@ void main() {
       expect(find.byType(TextField), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), 'ra');
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyR); // không được đổi sang chữ nhật
+      await tester.sendKeyEvent(
+          LogicalKeyboardKey.keyR); // không được đổi sang chữ nhật
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
 
@@ -113,8 +123,154 @@ void main() {
       expect(_button(tester, Icons.undo).onPressed, isNotNull);
       // Công cụ Văn bản vẫn được chọn.
       final textTool = _button(tester, Icons.title);
-      expect(textTool.style?.backgroundColor?.resolve(<WidgetState>{}),
-          isNotNull);
+      expect(
+          textTool.style?.backgroundColor?.resolve(<WidgetState>{}), isNotNull);
+    });
+
+    testWidgets(
+        'Bấm 1 lần vào chữ → chọn + thanh nổi; đổi font, Delete, bấm đúp sửa',
+        (tester) async {
+      await tester.pumpWidget(_minimal);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await _mouseDrag(tester, const [Offset(200, 300)]);
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), 'abc');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+
+      final toolbar = find.byType(SelectionToolbar);
+      expect(find.descendant(of: toolbar, matching: find.text('Viết tay')),
+          findsNothing);
+
+      // 1 click → chọn, hiện thanh nổi (không mở ô nhập).
+      await tester.pump(const Duration(seconds: 1)); // tránh tính là bấm đúp
+      await _mouseDrag(tester, const [Offset(206, 300)]);
+      expect(find.byType(TextField), findsNothing);
+      final handFont =
+          find.descendant(of: toolbar, matching: find.text('Viết tay'));
+      expect(handFont, findsOneWidget);
+
+      await tester.tap(handFont);
+      await tester.pump();
+      expect(find.byType(TextField), findsNothing);
+
+      // Bấm đúp → sửa nội dung tại chỗ.
+      await tester.pump(const Duration(seconds: 1));
+      await _mouseDrag(tester, const [Offset(206, 300)]);
+      await _mouseDrag(tester, const [Offset(206, 300)]);
+      await tester.pump();
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+
+      // Vẫn đang chọn → Delete xóa; Ctrl+Z khôi phục.
+      expect(find.descendant(of: toolbar, matching: find.text('Viết tay')),
+          findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(find.descendant(of: toolbar, matching: find.text('Viết tay')),
+          findsNothing);
+    });
+    testWidgets('Ctrl+V code C++ → khối code + thanh nổi; bấm đúp sửa, Tab',
+        (tester) async {
+      String? clipboard = '#include <iostream>\r\nint main() {\r\n'
+          '\treturn 0;\r\n}\r\n';
+      tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.getData') {
+          return clipboard == null
+              ? null
+              : <String, Object?>{'text': clipboard};
+        }
+        if (call.method == 'Clipboard.setData') {
+          clipboard = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+
+      await tester.pumpWidget(_minimal);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      final toolbar = find.byType(SelectionToolbar);
+      for (final label in ['C', 'C++', 'Python', 'Copy']) {
+        expect(find.descendant(of: toolbar, matching: find.text(label)),
+            findsOneWidget);
+      }
+      // Copy trên thanh nổi → clipboard (đã chuẩn hóa Tab / CRLF).
+      await tester
+          .tap(find.descendant(of: toolbar, matching: find.text('Copy')));
+      await tester.pumpAndSettle();
+      expect(clipboard, '#include <iostream>\nint main() {\n    return 0;\n}');
+
+      // Công cụ Chọn, bấm đúp khối code (giữa vùng nhìn) → sửa tại chỗ.
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      final c =
+          tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).controller;
+      final center = c.camera.toScreen(PageLayout.origin(0) +
+          DrawingController.frameOf(c.elements.single).center);
+      await tester.pump(const Duration(seconds: 1));
+      await _mouseDrag(tester, [center]);
+      await _mouseDrag(tester, [center]);
+      await tester.pump();
+      expect(find.byType(CodeEditBox), findsOneWidget);
+      final field = find.descendant(
+          of: find.byType(CodeEditBox), matching: find.byType(EditableText));
+      final input = tester.widget<EditableText>(field).controller;
+      input.selection = const TextSelection.collapsed(offset: 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(input.text, startsWith('    #include'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byType(CodeEditBox), findsNothing);
+      expect(find.descendant(of: toolbar, matching: find.text('C++')),
+          findsOneWidget);
+    });
+    testWidgets('D → Mô phỏng mảng: thanh nổi, chuột phải tô màu, con trỏ',
+        (tester) async {
+      await tester.pumpWidget(_minimal);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await tester.pumpAndSettle();
+      expect(find.text('Mô phỏng cấu trúc dữ liệu'), findsOneWidget);
+      await tester.tap(find.text('Chèn'));
+      await tester.pumpAndSettle();
+
+      final c =
+          tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).controller;
+      final a = c.elements.single as SimArray;
+      expect(a.values, ['5', '2', '9', '1', '7']);
+      final toolbar = find.byType(SelectionToolbar);
+      expect(find.descendant(of: toolbar, matching: find.text('mid')),
+          findsOneWidget);
+
+      // Chuột phải vào ô 2 → vàng (đang xét) và chọn ô đó.
+      final b = simCellBox(a, 2);
+      final cell = c.camera.toScreen(
+          PageLayout.origin(0) + Offset(b.x + b.width / 2, b.y + b.height / 2));
+      final g = await tester.startGesture(cell,
+          kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await g.up();
+      await tester.pump();
+      expect((c.elements.single as SimArray).marks[2], CellMark.active);
+      expect(c.simFocus, 2);
+
+      // Con trỏ i thêm tại ô đang chọn; Ctrl+Z gỡ từng bước.
+      await tester.tap(find.descendant(of: toolbar, matching: find.text('i')));
+      await tester.pump();
+      expect((c.elements.single as SimArray).pointer('i')?.index, 2);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      final undone = c.elements.single as SimArray;
+      expect(undone.pointers, isEmpty);
+      expect(undone.marks[2], CellMark.none);
     });
   });
 
@@ -167,8 +323,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.byType(TextField), findsNothing);
-      expect(_retro(tester, 'Văn bản (T) — bấm để gõ, kéo để di chuyển')
-          .selected, isTrue);
+      expect(
+          _retro(tester, 'Văn bản (T) — bấm để gõ, kéo để di chuyển').selected,
+          isTrue);
     });
 
     testWidgets('Bấm nút trong khung không làm mất phím tắt', (tester) async {
@@ -209,8 +366,12 @@ void main() {
       // Phím tắt vẫn chạy sau khi đổi bố cục.
       await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
       await tester.pump();
-      expect(_button(tester, Icons.crop_square).style?.backgroundColor
-          ?.resolve(<WidgetState>{}), isNotNull);
+      expect(
+          _button(tester, Icons.crop_square)
+              .style
+              ?.backgroundColor
+              ?.resolve(<WidgetState>{}),
+          isNotNull);
 
       // Font test (Ahem) rộng → thanh nổi cuộn ngang, nút Theme ở cuối.
       await tester.ensureVisible(find.byTooltip('Theme'));

@@ -1,17 +1,27 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../canvas/code_block_renderer.dart';
 import '../canvas/drawing_controller.dart';
+import '../canvas/element_renderer.dart';
 import '../canvas/image_cache.dart';
 import '../canvas/page_layout.dart';
+import '../code/code_highlighter.dart';
 import '../geometry/image_geometry.dart';
+import '../geometry/math_stamps/catalog.dart';
+import '../models/code_block.dart';
 import '../models/image_element.dart';
+import '../models/math_stamp.dart';
 import '../models/page_document.dart';
+import '../models/sim/sim_element.dart';
+import '../models/text_node.dart';
 import '../ui/app_settings.dart';
 import '../ui/theme/themes.dart';
 import 'document_codec.dart';
@@ -28,7 +38,12 @@ typedef NotifyCallback = void Function(String message, {bool error});
 /// Điều phối File: Bảng mới / Mở / Lưu / Lưu thành / Xuất PNG + bản nháp
 /// tự động. Không phụ thuộc widget — UI chỉ cấp [confirm] và [notify].
 class FileActions extends ChangeNotifier {
-  FileActions({required this.controller, required this.settings});
+  FileActions({required this.controller, required this.settings}) {
+    // Bấm đúp ảnh trên trang → chọn ảnh khác thay vào khung đó.
+    controller.onReplaceImage = replaceImage;
+    // Nút [Copy] của khối code.
+    controller.onCopyText = copyText;
+  }
 
   static const Duration autosaveDelay = Duration(milliseconds: 1500);
   static const List<String> extensions = <String>['noteti', 'json'];
@@ -250,19 +265,141 @@ class FileActions extends ChangeNotifier {
 
   static const List<String> _pngExtensions = <String>['png'];
 
-  // ------------------------------------------------------ Ảnh
+  // ------------------------------------------------------ Dán / Copy
 
-  /// Ctrl+V: dán ảnh trong clipboard vào giữa vùng đang nhìn của trang
-  /// hiện tại.
-  Future<void> pasteImage() => _guard(() async {
-        final bytes = await ImageImporter.readClipboard();
-        if (bytes == null) {
-          notify('Clipboard chưa có ảnh — chụp màn hình bằng Win+Shift+S '
-              'rồi bấm Ctrl+V.');
+  /// Lề chừa quanh chữ / code dán vào (đơn vị trang).
+  static const double pasteMargin = 24;
+
+  /// Ctrl+V (khi không gõ chữ): clipboard có chữ → code C / C++ / Python
+  /// thành khối code, chữ thường thành khối chữ; không có chữ → dán ảnh.
+  /// Đặt giữa vùng đang nhìn của trang hiện tại và chọn luôn.
+  Future<void> paste() => _guard(() async {
+        if (controller.isEditingText) return;
+        final data = await Clipboard.getData(Clipboard.kTextPlain);
+        final text = normalizePastedText(data?.text ?? '');
+        if (text.trim().isNotEmpty) {
+          pasteText(text);
           return;
         }
-        await _insertImageBytes(bytes, 'ảnh trong clipboard');
+        await _pasteImage();
       });
+
+  /// Chuẩn hóa chữ dán vào: xuống dòng kiểu Unix, Tab → 4 dấu cách, bỏ
+  /// dòng trống ở đầu và khoảng trắng thừa ở cuối.
+  static String normalizePastedText(String text) => text
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAll('\t', '    ')
+      .replaceFirst(RegExp(r'^\s*\n'), '')
+      .replaceFirst(RegExp(r'\s+$'), '');
+
+  /// Dán [text] (đã chuẩn hóa) vào trang đang chọn: tự nhận code → khối
+  /// code, còn lại → khối chữ.
+  void pasteText(String text) {
+    controller.commitTextEdit();
+    controller.overview = false;
+    final center = _visibleCenterOf(controller.activePageIndex);
+    final lang = detectCodeLanguage(text);
+    if (lang != null) {
+      controller.insertElement(
+          codeBlockFor(text, CodeLanguage.byName(lang), center: center));
+    } else {
+      controller.insertElement(textElementFor(text,
+          center: center,
+          fontSize: controller.textFontSize,
+          font: controller.textFont,
+          color: controller.color));
+    }
+  }
+
+  /// Khối code đặt giữa [center], vừa trang: code dài thì thu nhỏ chữ (tới
+  /// [CodeBlockElement.minFontSize]); vẫn dài hơn trang thì phần dưới bị cắt.
+  static CodeBlockElement codeBlockFor(String code, CodeLanguage language,
+      {required Offset center}) {
+    const avail = PageLayout.pageHeight - 2 * pasteMargin;
+    var fs = CodeBlockElement.defaultFontSize;
+    var size = CodeBlockRenderer.measure(code, language, fs, x: pasteMargin);
+    for (var i = 0; i < 4 && size.height > avail; i++) {
+      if (fs <= CodeBlockElement.minFontSize) break;
+      fs = math.max(CodeBlockElement.minFontSize,
+          (fs * avail / size.height * 0.98).floorToDouble());
+      size = CodeBlockRenderer.measure(code, language, fs, x: pasteMargin);
+    }
+    final pos = _placeCentered(size.width, size.height, center);
+    return CodeBlockRenderer.relayout(
+      CodeBlockElement(
+        x: pos.dx,
+        y: pos.dy,
+        code: code,
+        language: language,
+        fontSize: fs,
+        width: size.width,
+        height: size.height,
+      ),
+    );
+  }
+
+  /// Khối chữ đặt giữa [center] (tự xuống dòng trước lề phải trang).
+  static TextElement textElementFor(
+    String text, {
+    required Offset center,
+    required double fontSize,
+    required TextFont font,
+    required int color,
+  }) {
+    final size = ElementRenderer.measureText(text, fontSize,
+        font: font,
+        maxWidth: ElementRenderer.textWrapWidth(pasteMargin, fontSize));
+    final pos = _placeCentered(size.width, size.height, center);
+    return ElementRenderer.relayoutText(TextElement(
+      x: pos.dx,
+      y: pos.dy,
+      text: text,
+      fontSize: fontSize,
+      color: color,
+      width: size.width,
+      height: size.height,
+      font: font,
+    ));
+  }
+
+  /// Góc trên-trái để khung [w]×[h] nằm giữa [center], kẹp trong lề trang.
+  static Offset _placeCentered(double w, double h, Offset center) {
+    double clamp(double v, double size, double page) {
+      final max = page - pasteMargin - size;
+      return max <= pasteMargin ? pasteMargin : v.clamp(pasteMargin, max);
+    }
+
+    return Offset(
+      clamp(center.dx - w / 2, w, PageLayout.pageWidth),
+      clamp(center.dy - h / 2, h, PageLayout.pageHeight),
+    );
+  }
+
+  /// Chép [text] vào clipboard (nút [Copy] của khối code).
+  Future<void> copyText(String text) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      notify('Đã copy code vào clipboard.');
+    } catch (e) {
+      notify('Không copy được: $e', error: true);
+    }
+  }
+
+  // ------------------------------------------------------ Ảnh
+
+  /// Dán ảnh trong clipboard vào giữa vùng đang nhìn của trang hiện tại.
+  Future<void> pasteImage() => _guard(_pasteImage);
+
+  Future<void> _pasteImage() async {
+    final bytes = await ImageImporter.readClipboard();
+    if (bytes == null) {
+      notify('Clipboard chưa có ảnh hay chữ — chụp màn hình bằng '
+          'Win+Shift+S hoặc copy chữ / code rồi bấm Ctrl+V.');
+      return;
+    }
+    await _insertImageBytes(bytes, 'ảnh trong clipboard');
+  }
 
   /// File → Chèn ảnh…: chọn file .png / .jpg / .jpeg / .webp.
   Future<void> insertImageFile() => _guard(() async {
@@ -274,6 +411,81 @@ class FileActions extends ChangeNotifier {
         if (picked == null) return;
         await _insertImageBytes(await picked.readAsBytes(), '"${picked.name}"');
       });
+
+  /// Bấm đúp ảnh / nút [Đổi ảnh]: chọn file ảnh mới thay vào ảnh [index]
+  /// của trang đang chọn — giữ vị trí & bề rộng, chiều cao theo tỉ lệ mới.
+  Future<void> replaceImage(int index) => _guard(() async {
+        final page = controller.activePageIndex;
+        final picked = await FilePicker.pickFile(
+          dialogTitle: 'Đổi ảnh',
+          type: FileType.custom,
+          allowedExtensions: ImageImporter.extensions,
+        );
+        if (picked == null) return;
+        final PreparedImage prepared;
+        try {
+          prepared = await ImageImporter.prepare(await picked.readAsBytes());
+        } on FormatException {
+          notify(
+              'Không đọc được "${picked.name}" — chỉ hỗ trợ PNG, JPEG, '
+              'WebP.',
+              error: true);
+          return;
+        }
+        // Trong lúc mở hộp thoại người dùng đã đổi trang → bỏ.
+        if (controller.activePageIndex != page) {
+          prepared.image.dispose();
+          return;
+        }
+        final id = ImageElement.newImageId();
+        ImageDecodeCache.put(id, prepared.image);
+        controller.replaceImage(
+          index,
+          imageId: id,
+          bytes: prepared.bytes,
+          pixelWidth: prepared.width,
+          pixelHeight: prepared.height,
+        );
+      });
+
+  /// Cỡ mặc định của mẫu hình: đơn vị trang trên 1 đơn vị thiết kế.
+  static const double stampScale = 1.3;
+
+  /// Thư viện hình học → chèn mẫu [def] vào giữa phần trang đang nhìn, nét
+  /// theo màu bút hiện tại (độ dày kẹp trong 1.5–4 cho hình dễ đọc).
+  void insertStamp(StampDef def) {
+    controller.commitTextEdit();
+    controller.overview = false;
+    final f = def.figure;
+    final center = _visibleCenterOf(controller.activePageIndex);
+    final box = placeImage(
+      pixelWidth: f.width * stampScale,
+      pixelHeight: f.height * stampScale,
+      pageWidth: PageLayout.pageWidth,
+      pageHeight: PageLayout.pageHeight,
+      centerX: center.dx,
+      centerY: center.dy,
+    );
+    controller.insertStamp(MathStampElement(
+      stampId: def.id,
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      color: controller.color,
+      strokeWidth: controller.width.clamp(1.5, 4.0).toDouble(),
+    ));
+  }
+
+  /// Hộp thoại Mô phỏng → chèn [sim] vào giữa phần trang đang nhìn (tự
+  /// thu nhỏ / kẹp cho vừa trang).
+  void insertSim(SimElement sim) {
+    controller.commitTextEdit();
+    controller.overview = false;
+    final c = _visibleCenterOf(controller.activePageIndex);
+    controller
+        .insertSim(sim.moveTo(c.dx - sim.width / 2, c.dy - sim.height / 2));
+  }
 
   Future<void> _insertImageBytes(Uint8List bytes, String what) async {
     final PreparedImage prepared;

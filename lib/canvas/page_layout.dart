@@ -1,14 +1,20 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect;
 
-/// Bố cục cuốn vở: các trang 16:9 cùng kích thước xếp dọc, cách nhau [gap].
+/// Bố cục cuốn vở: các trang cùng kích thước cố định xếp dọc, cách nhau [gap].
 ///
 /// Tọa độ "tài liệu" (document) = tọa độ của cả dải trang. Mỗi phần tử lưu
 /// theo tọa độ trong trang của nó: điểm trong trang i = điểm tài liệu − [origin].
 abstract final class PageLayout {
   static const double pageWidth = 1280;
-  static const double pageHeight = 720;
-  static const double gap = 40;
+
+  /// Khung 16:9 (720) dài thêm 2 ô lưới (2 × 28).
+  static const double pageHeight = 776;
+
+  /// Khe mỏng giữa 2 trang (đơn vị trang ≈ 6–12px trên màn hình ở mức
+  /// "vừa trang"): trang liền mạch như cuốn vở, viền + bóng vẫn tách bạch
+  /// (trang dưới vẽ đè lên phần bóng tràn của trang trên).
+  static const double gap = 8;
   static const double stride = pageHeight + gap;
 
   /// Góc trên-trái của trang [index] trong tọa độ tài liệu.

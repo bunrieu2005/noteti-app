@@ -20,3 +20,16 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  # Font cho công cụ Chữ (noteti tự dùng font hệ thống thay thế khi chưa có):
+  #   assets/fonts/BeVietnamPro-Regular.ttf  — "Thường"  (Google Fonts, OFL)
+  #   assets/fonts/PatrickHand-Regular.ttf   — "Viết tay" (Google Fonts, OFL)
+  # Tải 2 file trên vào assets/fonts/ rồi BỎ dấu # ở khối dưới đây.
+  # (Khai báo khi chưa có file sẽ làm build lỗi, nên để sẵn dạng chú thích.)
+  # fonts:
+  #   - family: Be Vietnam Pro
+  #     fonts:
+  #       - asset: assets/fonts/BeVietnamPro-Regular.ttf
+  #   - family: Patrick Hand
+  #     fonts:
+  #       - asset: assets/fonts/PatrickHand-Regular.ttf

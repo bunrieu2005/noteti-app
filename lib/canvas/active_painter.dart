@@ -11,8 +11,11 @@ import 'page_layout.dart';
 ///
 /// Lớp trống (lúc cuộn bình thường) thì camera đổi KHÔNG làm nó vẽ lại.
 class ActivePainter extends CustomPainter {
-  ActivePainter({required this.controller, required this.palette})
-      : super(
+  ActivePainter({
+    required this.controller,
+    required this.palette,
+    required this.selectionColor,
+  }) : super(
           repaint: Listenable.merge(<Listenable>[
             controller.active,
             _CameraWhileActive(controller),
@@ -21,6 +24,9 @@ class ActivePainter extends CustomPainter {
 
   final DrawingController controller;
   final BoardPalette palette;
+
+  /// Màu nhấn của theme cho khung chọn chữ / ảnh.
+  final Color selectionColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -69,19 +75,35 @@ class ActivePainter extends CustomPainter {
 
     final selection = active.selection;
     if (selection != null) {
-      _paintSelection(canvas, cam.toScreenRect(selection.shift(origin)));
+      _paintSelection(canvas, cam.toScreenRect(selection.shift(origin)),
+          style: active.selectionStyle);
+    }
+    // Ô đang chọn trong mảng / bảng mô phỏng: viền liền đậm màu nhấn.
+    final focus = active.cellFocus;
+    if (focus != null) {
+      canvas.drawRect(
+        cam.toScreenRect(focus.shift(origin)).deflate(1),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..color = selectionColor,
+      );
     }
   }
 
-  /// Khung ảnh đang chọn theo pixel màn hình (mảnh đều ở mọi mức zoom):
-  /// viền nét đứt + 4 nút vuông ở góc.
-  void _paintSelection(Canvas canvas, Rect r) {
+  /// Khung chọn theo pixel màn hình (mảnh đều ở mọi mức zoom): viền nét
+  /// đứt + tay nắm — ảnh: 4 góc; chữ: góc dưới-phải (cỡ chữ) và vạch giữa
+  /// cạnh phải (bề ngang khung).
+  void _paintSelection(Canvas canvas, Rect r, {required SelectionStyle style}) {
+    final isText = style == SelectionStyle.text;
     const dash = 5.0;
     const gap = 4.0;
+    // Chữ: khung lùi ra một chút để không đè lên nét chữ.
+    if (isText) r = r.inflate(3);
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2
-      ..color = palette.eraserRing.withValues(alpha: 1);
+      ..color = selectionColor;
     final path = Path()..addRect(r);
     for (final metric in path.computeMetrics()) {
       for (var d = 0.0; d < metric.length; d += dash + gap) {
@@ -90,9 +112,31 @@ class ActivePainter extends CustomPainter {
     }
     const half = 4.5;
     final fill = Paint()..color = palette.background;
-    for (final c in [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft]) {
-      final handle =
-          Rect.fromCenter(center: c, width: 2 * half, height: 2 * half);
+    Rect square(Offset c) =>
+        Rect.fromCenter(center: c, width: 2 * half, height: 2 * half);
+    // Tay nắm giữa cạnh: thanh dẹt theo hướng cạnh (dọc / ngang).
+    Rect bar(Offset c, {required bool vertical}) => Rect.fromCenter(
+        center: c,
+        width: vertical ? 2 * half - 2 : 18,
+        height: vertical ? 18 : 2 * half - 2);
+    final corners = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft];
+    final handles = switch (style) {
+      SelectionStyle.text => [
+          bar(r.centerRight, vertical: true),
+          square(r.bottomRight),
+        ],
+      SelectionStyle.image => [for (final c in corners) square(c)],
+      SelectionStyle.sim => [square(r.bottomRight)],
+      SelectionStyle.frame => <Rect>[],
+      SelectionStyle.stamp => [
+          bar(r.centerLeft, vertical: true),
+          bar(r.centerRight, vertical: true),
+          bar(r.topCenter, vertical: false),
+          bar(r.bottomCenter, vertical: false),
+          for (final c in corners) square(c),
+        ],
+    };
+    for (final handle in handles) {
       canvas
         ..drawRect(handle, fill)
         ..drawRect(handle, line);
@@ -101,7 +145,9 @@ class ActivePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(ActivePainter oldDelegate) =>
-      oldDelegate.controller != controller || oldDelegate.palette != palette;
+      oldDelegate.controller != controller ||
+      oldDelegate.palette != palette ||
+      oldDelegate.selectionColor != selectionColor;
 }
 
 /// Chuyển tiếp thay đổi camera CHỈ khi lớp động đang có gì để vẽ.

@@ -34,6 +34,8 @@ abstract final class NotetiThemes {
       pageBorderWidth: 1.5,
       pageShadow: Color(0xFFD7A9B3),
       pageShadowOffset: Offset(5, 5),
+      code: CodePalette.retro,
+      sim: SimPalette.retro,
     ),
     // Hàng 1: màu cơ bản để dạy học. Hàng 2: trắng, xám và pastel.
     swatches: <int>[
@@ -109,6 +111,8 @@ abstract final class NotetiThemes {
       pageShadowOffset: Offset(0, 2),
       pageShadowBlur: 8,
       inkMap: BoardPalette.darkInkMap,
+      code: CodePalette.dark,
+      sim: SimPalette.dark,
     ),
     swatches: BoardPalette.basicColors,
   );

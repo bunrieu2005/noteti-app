@@ -4,10 +4,15 @@ import 'dart:typed_data';
 import '../canvas/page_layout.dart';
 import '../geometry/element_transform.dart';
 import '../models/array_element.dart';
+import '../models/code_block.dart';
 import '../models/element.dart';
 import '../models/image_element.dart';
+import '../models/math_stamp.dart';
 import '../models/page_document.dart';
 import '../models/shape.dart';
+import '../models/sim/sim_array.dart';
+import '../models/sim/sim_element.dart';
+import '../models/sim/sim_matrix.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
@@ -21,7 +26,10 @@ import '../ui/app_settings.dart';
 ///   "settings": { "theme": "pastel-retro", "background": "dots", "showIndices": true },
 ///   "activePage": 0,
 ///   "pages": [ { "id": "p…", "elements": [ { "type": "stroke", ... },
-///                { "type": "image", "image": "i…", "x": 0, "y": 0, ... } ] } ],
+///                { "type": "image", "image": "i…", "x": 0, "y": 0, ... },
+///                { "type": "stamp", "stamp": "pyr4-regular", "x": 0, "y": 0,
+///                  "width": 300, "height": 320, "color": …, "strokeWidth": 2,
+///                  "labels": true, "construction": true } ] } ],
 ///   "images": { "i…": "<base64 PNG/JPEG/WebP>" } }
 /// ```
 /// Dữ liệu ảnh nằm trong bảng "images" dùng chung (mỗi ảnh lưu 1 lần dù được
@@ -245,9 +253,57 @@ Map<String, Object?> _encodeElement(CanvasElement e) {
       'y': _r(e.y),
       'text': e.text,
       'fontSize': _r(e.fontSize),
+      'font': e.font.name,
+      if (e.boxWidth != null) 'boxWidth': _r(e.boxWidth!),
       'color': e.color,
       'width': _r(e.width),
       'height': _r(e.height),
+    };
+  }
+  if (e is CodeBlockElement) {
+    return <String, Object?>{
+      'type': 'code',
+      'x': _r(e.x),
+      'y': _r(e.y),
+      'code': e.code,
+      'language': e.language.name,
+      'fontSize': _r(e.fontSize),
+      if (e.boxWidth != null) 'boxWidth': _r(e.boxWidth!),
+      'width': _r(e.width),
+      'height': _r(e.height),
+    };
+  }
+  if (e is SimArray) {
+    return <String, Object?>{
+      'type': 'sim-array',
+      'x': _r(e.x),
+      'y': _r(e.y),
+      'cell': _r(e.cell),
+      'values': e.values,
+      if (e.marks.any((m) => m != CellMark.none))
+        'marks': [for (final m in e.marks) m.name],
+      if (e.pointers.isNotEmpty)
+        'pointers': [
+          for (final p in e.pointers)
+            <String, Object?>{
+              'label': p.label,
+              'index': p.index,
+              if (p.above) 'above': true,
+            },
+        ],
+    };
+  }
+  if (e is SimMatrix) {
+    return <String, Object?>{
+      'type': 'sim-matrix',
+      'x': _r(e.x),
+      'y': _r(e.y),
+      'cell': _r(e.cell),
+      'rows': e.rows,
+      'cols': e.cols,
+      'values': e.values,
+      if (e.marks.any((m) => m != CellMark.none))
+        'marks': [for (final m in e.marks) m.name],
     };
   }
   if (e is ArrayElement) {
@@ -262,6 +318,20 @@ Map<String, Object?> _encodeElement(CanvasElement e) {
       'strokeWidth': _r(e.strokeWidth),
     };
   }
+  if (e is MathStampElement) {
+    return <String, Object?>{
+      'type': 'stamp',
+      'stamp': e.stampId,
+      'x': _r(e.x),
+      'y': _r(e.y),
+      'width': _r(e.width),
+      'height': _r(e.height),
+      'color': e.color,
+      'strokeWidth': _r(e.strokeWidth),
+      'labels': e.showLabels,
+      'construction': e.showConstruction,
+    };
+  }
   if (e is ImageElement) {
     return <String, Object?>{
       'type': 'image',
@@ -270,6 +340,7 @@ Map<String, Object?> _encodeElement(CanvasElement e) {
       'y': _r(e.y),
       'width': _r(e.width),
       'height': _r(e.height),
+      if (e.quarterTurns != 0) 'rotation': e.quarterTurns,
     };
   }
   throw ArgumentError('Không hỗ trợ lưu phần tử ${e.runtimeType}');
@@ -325,6 +396,59 @@ CanvasElement _decodeElement(
         color: _int(m, 'color'),
         width: _num(m, 'width'),
         height: _num(m, 'height'),
+        // File cũ không có "font" → chữ thường; tên lạ → chữ thường.
+        font: TextFont.byName(m['font']),
+        boxWidth: m['boxWidth'] == null ? null : _positive(m, 'boxWidth'),
+      );
+    case 'code':
+      // Kích thước đo lại khi mở (DrawingController.loadPages).
+      return CodeBlockElement(
+        x: _num(m, 'x'),
+        y: _num(m, 'y'),
+        code: _str(m, 'code'),
+        language: CodeLanguage.byName(m['language']),
+        fontSize: _positive(m, 'fontSize'),
+        width: _num(m, 'width'),
+        height: _num(m, 'height'),
+        boxWidth: m['boxWidth'] == null ? null : _positive(m, 'boxWidth'),
+      );
+    case 'sim-array':
+      final values = _strings(m, 'values');
+      if (values.isEmpty) {
+        throw const FormatException('mảng phải có ít nhất 1 ô');
+      }
+      return SimArray(
+        x: _num(m, 'x'),
+        y: _num(m, 'y'),
+        cell: SimElement.clampCell(_positive(m, 'cell')),
+        values: values.take(SimArray.maxLength).toList(),
+        marks: _marks(m),
+        pointers: [
+          for (final raw in (m['pointers'] as List<Object?>?) ?? const [])
+            () {
+              final p = _asMap(raw, 'con trỏ');
+              return SimPointer(_str(p, 'label'), _int(p, 'index'),
+                  above: p['above'] == true);
+            }(),
+        ],
+      );
+    case 'sim-matrix':
+      final rows = _int(m, 'rows');
+      final cols = _int(m, 'cols');
+      if (rows < 1 ||
+          cols < 1 ||
+          rows > SimMatrix.maxRows ||
+          cols > SimMatrix.maxCols) {
+        throw FormatException('kích thước bảng $rows×$cols không hợp lệ');
+      }
+      return SimMatrix(
+        x: _num(m, 'x'),
+        y: _num(m, 'y'),
+        rows: rows,
+        cols: cols,
+        cell: SimElement.clampCell(_positive(m, 'cell')),
+        values: _strings(m, 'values'),
+        marks: _marks(m),
       );
     case 'array':
       final values = _list(m, 'values');
@@ -358,6 +482,23 @@ CanvasElement _decodeElement(
         y: _num(m, 'y'),
         width: _positive(m, 'width'),
         height: _positive(m, 'height'),
+        quarterTurns: m['rotation'] is int ? (m['rotation'] as int) % 4 : 0,
+      );
+    case 'stamp':
+      // Id mẫu lạ (file từ bản mới hơn) vẫn giữ nguyên — hiển thị khung chờ
+      // và lưu lại đúng như cũ, không làm mất dữ liệu.
+      final id = _str(m, 'stamp');
+      if (id.isEmpty) throw const FormatException('thiếu mã mẫu hình');
+      return MathStampElement(
+        stampId: id,
+        x: _num(m, 'x'),
+        y: _num(m, 'y'),
+        width: _positive(m, 'width'),
+        height: _positive(m, 'height'),
+        color: _int(m, 'color'),
+        strokeWidth: _positive(m, 'strokeWidth'),
+        showLabels: m['labels'] != false,
+        showConstruction: m['construction'] != false,
       );
     default:
       throw FormatException('loại phần tử "$type" không hợp lệ');
@@ -365,6 +506,18 @@ CanvasElement _decodeElement(
 }
 
 // ------------------------------------------------------- Kiểm tra kiểu
+
+List<String> _strings(Map<String, Object?> m, String key) => [
+      for (final v in _list(m, key))
+        v is String ? v : throw FormatException('"$key" phải là danh sách chữ'),
+    ];
+
+/// Màu trạng thái các ô (thiếu → tất cả bình thường; tên lạ → bình thường).
+List<CellMark> _marks(Map<String, Object?> m) {
+  final raw = m['marks'];
+  if (raw is! List) return const <CellMark>[];
+  return [for (final v in raw) CellMark.byName(v)];
+}
 
 double _r(double v, [double factor = 100]) =>
     (v * factor).roundToDouble() / factor;

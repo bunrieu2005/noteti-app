@@ -29,10 +29,16 @@ void main() {
       expect(elementHitBySegment(a, h.leftX, h.leftY, h.leftX, h.leftY, 1),
           isTrue);
     });
-    test('chữ: chạm khung chữ', () {
+    test('chữ: tẩy không bao giờ xóa chữ (dùng Delete)', () {
       final t = TextElement(
-          x: 10, y: 10, text: 'a', fontSize: 20, color: 0, width: 40, height: 26);
-      expect(elementHitBySegment(t, 30, 20, 30, 20, 1), isTrue);
+          x: 10,
+          y: 10,
+          text: 'a',
+          fontSize: 20,
+          color: 0,
+          width: 40,
+          height: 26);
+      expect(elementHitBySegment(t, 30, 20, 30, 20, 1), isFalse);
       expect(elementHitBySegment(t, 90, 90, 90, 90, 1), isFalse);
     });
   });

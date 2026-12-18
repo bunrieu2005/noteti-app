@@ -17,12 +17,16 @@ class DrawingCanvas extends StatelessWidget {
     required this.palette,
     required this.background,
     required this.showIndices,
+    required this.selectionColor,
   });
 
   final DrawingController controller;
   final BoardPalette palette;
   final BoardBackground background;
   final bool showIndices;
+
+  /// Màu khung chọn chữ / ảnh (màu nhấn của theme).
+  final Color selectionColor;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +46,11 @@ class DrawingCanvas extends StatelessWidget {
           ),
           RepaintBoundary(
             child: CustomPaint(
-              painter: ActivePainter(controller: controller, palette: palette),
+              painter: ActivePainter(
+                controller: controller,
+                palette: palette,
+                selectionColor: selectionColor,
+              ),
             ),
           ),
         ],

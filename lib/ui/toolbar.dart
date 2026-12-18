@@ -6,6 +6,8 @@ import '../storage/file_actions.dart';
 import '../storage/png_exporter.dart';
 import 'app_settings.dart';
 import 'pen_options.dart';
+import 'sim_picker.dart';
+import 'stamp_picker.dart';
 import 'theme/noteti_theme.dart';
 import 'theme/themes.dart';
 import 'tool_specs.dart';
@@ -74,6 +76,21 @@ class Toolbar extends StatelessWidget {
                   tool(DrawingTool.line),
                   tool(DrawingTool.arrow),
                   tool(DrawingTool.text),
+                  tool(DrawingTool.code),
+                  _ToolButton(
+                    icon: const Icon(Icons.category_outlined),
+                    tooltip: 'Thư viện hình học (M) — chóp, lăng trụ, khối '
+                        'tròn xoay, tọa độ, conic…',
+                    selected: false,
+                    onPressed: () => openStampLibrary(context, files),
+                  ),
+                  _ToolButton(
+                    icon: const Icon(Icons.data_array),
+                    tooltip: 'Mô phỏng cấu trúc dữ liệu (D) — mảng + con '
+                        'trỏ, bảng QHĐ…',
+                    selected: false,
+                    onPressed: () => openSimPicker(context, files),
+                  ),
                   const _Separator(),
                   _ToolButton(
                     icon: const Icon(Icons.auto_fix_high),

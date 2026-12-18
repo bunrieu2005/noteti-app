@@ -22,7 +22,7 @@ ShapeElement _rect(double x, double y) => ShapeElement(
     width: 2);
 
 void main() {
-  testWidgets('mặc định xuất đúng khung trang 16:9 ở 2x (2560 × 1440)',
+  testWidgets('mặc định xuất đúng khung trang ở 2x (2560 × 1552)',
       (tester) async {
     final png = await tester.runAsync(() => PngExporter.export(
           elements: [_rect(100, 100)],
@@ -32,7 +32,7 @@ void main() {
         ));
     expect(png, isNotNull);
     expect(png!.sublist(1, 4), 'PNG'.codeUnits);
-    expect(_pngSize(png), (2560, 1440));
+    expect(_pngSize(png), (2560, 1552));
   });
 
   testWidgets('trang trống vẫn xuất được cả khung trang', (tester) async {
@@ -42,7 +42,7 @@ void main() {
           background: BoardBackground.squares,
           showIndices: false,
         ));
-    expect(_pngSize(png!), (2560, 1440));
+    expect(_pngSize(png!), (2560, 1552));
   });
 
   testWidgets('vùng có nét: khung bao + lề 32, độ phân giải 2x',

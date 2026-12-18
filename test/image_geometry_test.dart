@@ -81,4 +81,29 @@ void main() {
     expect(cornerAt(box, -5, 47, 8), 3);
     expect(cornerAt(box, 50, 25, 8), isNull);
   });
+
+  group('resizeEdges (kéo tự do)', () {
+    const box = (x: 100.0, y: 100.0, width: 200.0, height: 100.0);
+
+    test('cạnh phải chỉ đổi chiều rộng', () {
+      expect(resizeEdges(box, 350, 999, right: true),
+          (x: 100.0, y: 100.0, width: 250.0, height: 100.0));
+    });
+
+    test('cạnh trên chỉ đổi chiều cao, cạnh dưới đứng yên', () {
+      expect(resizeEdges(box, -5, 50, top: true),
+          (x: 100.0, y: 50.0, width: 200.0, height: 150.0));
+    });
+
+    test('góc dưới-trái đổi 2 chiều độc lập', () {
+      expect(resizeEdges(box, 50, 300, left: true, bottom: true),
+          (x: 50.0, y: 100.0, width: 250.0, height: 200.0));
+    });
+
+    test('kéo quá cạnh đối diện → dừng ở cỡ tối thiểu, không lật', () {
+      final r = resizeEdges(box, 900, 900,
+          left: true, top: true, minWidth: 40, minHeight: 40);
+      expect(r, (x: 260.0, y: 160.0, width: 40.0, height: 40.0));
+    });
+  });
 }

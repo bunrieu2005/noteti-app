@@ -7,6 +7,8 @@ import '../../canvas/drawing_controller.dart';
 import '../../storage/file_actions.dart';
 import '../../storage/png_exporter.dart';
 import '../app_settings.dart';
+import '../sim_picker.dart';
+import '../stamp_picker.dart';
 import '../theme/themes.dart';
 import '../zoom_indicator.dart';
 import 'retro_box.dart';
@@ -115,8 +117,30 @@ class ClassicMenuBar extends StatelessWidget {
                               shortcut: const SingleActivator(
                                   LogicalKeyboardKey.keyV,
                                   control: true),
-                              onPressed: _run(files.pasteImage),
-                              child: const Text('Dán ảnh'),
+                              onPressed: _run(files.paste),
+                              child: const Text('Dán'),
+                            ),
+                            MenuItemButton(
+                              leadingIcon:
+                                  const Icon(Icons.category_outlined, size: 16),
+                              shortcut: const SingleActivator(
+                                  LogicalKeyboardKey.keyM),
+                              onPressed: () async {
+                                await openStampLibrary(context, files);
+                                onAction();
+                              },
+                              child: const Text('Thư viện hình học…'),
+                            ),
+                            MenuItemButton(
+                              leadingIcon:
+                                  const Icon(Icons.data_array, size: 16),
+                              shortcut: const SingleActivator(
+                                  LogicalKeyboardKey.keyD),
+                              onPressed: () async {
+                                await openSimPicker(context, files);
+                                onAction();
+                              },
+                              child: const Text('Mô phỏng cấu trúc dữ liệu…'),
                             ),
                             const Divider(height: 6),
                             MenuItemButton(

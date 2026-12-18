@@ -14,15 +14,19 @@ enum _Action {
   erase,
   shape,
   pan,
+
+  /// Công cụ Chữ bấm vào chỗ trống: thả ra → tạo chữ / sửa ô Array.
   textPress,
-  textMove,
+
+  /// Công cụ Code bấm vào chỗ trống: thả ra → gõ khối code mới.
+  codePress,
   resizeArray,
 
   /// Công cụ Chọn bấm vào chỗ trống (chỉ bỏ chọn).
   select,
 
-  /// Kéo di chuyển / kéo góc đổi cỡ ảnh.
-  imageDrag,
+  /// Kéo thân / tay nắm của chữ hoặc ảnh đang chọn.
+  selectionDrag,
 }
 
 /// Nhận pointer thô qua [Listener], phân nhánh theo thiết bị và công cụ.
@@ -35,10 +39,22 @@ enum _Action {
 /// - Ctrl + cuộn chuột → zoom quanh con trỏ (cuộn thường: [PageScroller]).
 /// - Array: kéo cạnh phải để thêm/giãn ô; bấm đúp vào ô để gõ giá trị.
 /// - Smart Shape: vẽ rồi giữ yên ~400ms → nắn nét (xem [HoldDetector]).
-/// - Ảnh: công cụ Chọn bấm ảnh để chọn, kéo để di chuyển, kéo nút góc để
-///   đổi cỡ. Ảnh ĐANG được chọn (vd. vừa dán) nhận kéo với mọi công cụ; bấm
-///   ra ngoài ảnh → bỏ chọn rồi vẽ bình thường. Ảnh chưa chọn không bao giờ
-///   bị bút / hình / tẩy làm xê dịch.
+/// - Chữ & ảnh (công cụ Chọn hoặc Chữ): bấm 1 lần → chọn; kéo thân → di
+///   chuyển; kéo tay nắm → đổi cỡ (ảnh: 4 góc; chữ: góc dưới-phải = cỡ chữ,
+///   cạnh phải = bề ngang khung); bấm đúp → sửa chữ tại chỗ / thay ảnh; bấm
+///   chỗ trống → bỏ chọn.
+/// - Khối code (công cụ Chọn / Chữ / Code): như chữ — góc dưới-phải = cỡ
+///   chữ, cạnh phải = bề ngang khung, bấm đúp = sửa code tại chỗ; bấm nút
+///   [Copy] trên thanh tiêu đề → chép code. Công cụ Code bấm chỗ trống →
+///   gõ khối code mới.
+/// - Mẫu hình học: chỉ công cụ Chọn chọn / kéo / đổi cỡ (4 góc, giữ tỉ lệ);
+///   công cụ Chữ bấm lên hình để gõ ghi chú.
+/// - Mô phỏng (mảng / bảng, công cụ Chọn): bấm ô → chọn ô; kéo mũi tên con
+///   trỏ → hít sang ô khác; kéo chỗ khác → di chuyển; bấm đúp ô → sửa giá
+///   trị (Tab: ô kế); bấm đúp con trỏ → lật lên / xuống; chuột phải vào ô
+///   (mọi công cụ) → đổi màu trạng thái.
+/// - Bút / Tẩy / Hình: luôn vẽ đè lên chữ, ảnh và mẫu hình, không bao giờ
+///   chọn hay làm xê dịch chúng (bấm xuống chỉ bỏ vùng chọn đang có).
 class InputRouter extends StatefulWidget {
   const InputRouter({super.key, required this.controller, required this.child});
 
@@ -60,7 +76,6 @@ class _InputRouterState extends State<InputRouter> {
   _Action? _action;
   bool _stylusSeen = false;
   Offset _downScreen = Offset.zero;
-  int? _pressedText;
   double _lastPanZoomScale = 1;
   Duration? _lastTapTime;
   Offset _lastTapPosition = Offset.zero;
@@ -81,6 +96,7 @@ class _InputRouterState extends State<InputRouter> {
         DrawingTool.pen => _Action.draw,
         DrawingTool.eraser => _Action.erase,
         DrawingTool.text => _Action.textPress,
+        DrawingTool.code => _Action.codePress,
         _ => _Action.shape,
       };
 
@@ -157,6 +173,15 @@ class _InputRouterState extends State<InputRouter> {
       _c.commitTextEdit(); // bấm ra ngoài ô chữ = xác nhận
       return;
     }
+    if (e.kind == PointerDeviceKind.mouse &&
+        (e.buttons & kSecondaryMouseButton) != 0) {
+      // Chuột phải vào ô mảng / bảng mô phỏng: đổi màu trạng thái ô.
+      final page = _pageAt(e.localPosition);
+      if (page != null && _c.setActivePage(page)) {
+        _c.cycleSimMarkAt(_world(e));
+      }
+      return;
+    }
     var action = _resolve(e);
     if (action == null) return;
     if (action != _Action.pan) {
@@ -166,25 +191,46 @@ class _InputRouterState extends State<InputRouter> {
     }
     final world = _world(e);
 
+    final canSelect = action == _Action.select ||
+        action == _Action.textPress ||
+        action == _Action.codePress;
+    if (canSelect) {
+      // Nút [Copy] trên thanh tiêu đề khối code.
+      final copy = _c.codeCopyButtonAt(world);
+      if (copy != null) {
+        _c.copyCodeAt(copy);
+        return;
+      }
+    }
+
     if (action != _Action.pan) {
-      final selected = _c.selectedImage;
-      final corner = _c.selectedImageCornerAt(world);
-      if (selected != null &&
-          action != _Action.erase &&
-          (corner != null || _c.selectedImageContains(world))) {
-        // Ảnh đang chọn: nút góc → đổi cỡ, thân ảnh → di chuyển.
-        action = _Action.imageDrag;
-        _c.beginImageDrag(selected, world, corner: corner);
-      } else if (action == _Action.select) {
-        final hit = _c.imageAt(world);
-        if (hit == null) {
-          _c.selectImage(null);
+      final selected = _c.selectedIndex;
+      final handle = canSelect ? _c.selectionHandleAt(world) : null;
+      if (selected != null && handle != null) {
+        if (handle == SelectionHandle.body && _isDoubleTap(e)) {
+          _lastTapTime = null;
+          _c.activateAt(selected, world); // sửa chữ / ô / thay ảnh
           return;
         }
-        action = _Action.imageDrag;
-        _c.beginImageDrag(hit, world);
+        action = _Action.selectionDrag;
+        _c.beginDrag(selected, world, handle);
+      } else if (canSelect) {
+        final hit =
+            _c.selectableAt(world, includeStamps: action == _Action.select);
+        if (hit != null) {
+          _c.select(hit);
+          action = _Action.selectionDrag;
+          _c.beginDrag(hit, world, SelectionHandle.body);
+        } else if (selected != null || action == _Action.select) {
+          // Bấm chỗ trống: chỉ bỏ chọn (công cụ Chữ / Code: lần bấm sau mới
+          // tạo chữ / code).
+          _c.select(null);
+          if (action != _Action.textPress || _c.arrayCellAt(world) == null) {
+            return;
+          }
+        }
       } else if (selected != null) {
-        _c.selectImage(null); // bấm ra ngoài → bỏ chọn, vẽ bình thường
+        _c.select(null); // công cụ vẽ: bỏ chọn rồi vẽ đè bình thường
       }
     }
 
@@ -218,11 +264,10 @@ class _InputRouterState extends State<InputRouter> {
       case _Action.pan:
         _c.panning = true;
       case _Action.textPress:
-        _pressedText = _c.textIndexAt(world);
-      case _Action.textMove:
+      case _Action.codePress:
       case _Action.resizeArray:
       case _Action.select:
-      case _Action.imageDrag:
+      case _Action.selectionDrag:
         break;
     }
   }
@@ -240,21 +285,15 @@ class _InputRouterState extends State<InputRouter> {
             constrain: HardwareKeyboard.instance.isShiftPressed);
       case _Action.pan:
         _c.camera.panBy(e.localDelta);
-      case _Action.textPress:
-        final index = _pressedText;
-        if (index != null &&
-            (e.localPosition - _downScreen).distance > _tapSlop) {
-          _action = _Action.textMove;
-          _c.beginMoveText(index, _local(_downScreen));
-          _c.moveTextTo(_world(e));
-        }
-      case _Action.textMove:
-        _c.moveTextTo(_world(e));
       case _Action.resizeArray:
         _c.resizeArrayTo(_world(e),
             stretch: HardwareKeyboard.instance.isShiftPressed);
-      case _Action.imageDrag:
-        _c.dragImageTo(_world(e));
+      case _Action.selectionDrag:
+        // Shift khi kéo góc mẫu hình: khóa tỉ lệ.
+        _c.dragTo(_world(e),
+            keepAspect: HardwareKeyboard.instance.isShiftPressed);
+      case _Action.textPress:
+      case _Action.codePress:
       case _Action.select:
       case null:
         break;
@@ -277,18 +316,18 @@ class _InputRouterState extends State<InputRouter> {
           ..panning = false
           ..followView();
       case _Action.textPress:
-        final cell = _pressedText == null ? _c.arrayCellAt(world) : null;
+        final cell = _c.arrayCellAt(world);
         if (cell != null) {
           _c.startCellEdit(cell.$1, cell.$2);
         } else {
-          _c.startTextEdit(index: _pressedText, at: world);
+          _c.startTextEdit(at: world);
         }
-      case _Action.textMove:
-        _c.endMoveText();
+      case _Action.codePress:
+        _c.startCodeEdit(at: world);
       case _Action.resizeArray:
         _c.endArrayResize();
-      case _Action.imageDrag:
-        _c.endImageDrag();
+      case _Action.selectionDrag:
+        _c.endDrag();
       case _Action.select:
       case null:
         break;
@@ -315,13 +354,12 @@ class _InputRouterState extends State<InputRouter> {
         _c.cancelShape();
       case _Action.pan:
         _c.panning = false;
-      case _Action.textMove:
-        _c.endMoveText();
       case _Action.resizeArray:
         _c.endArrayResize();
-      case _Action.imageDrag:
-        _c.endImageDrag();
+      case _Action.selectionDrag:
+        _c.endDrag();
       case _Action.textPress:
+      case _Action.codePress:
       case _Action.select:
       case null:
         break;
@@ -332,34 +370,52 @@ class _InputRouterState extends State<InputRouter> {
   void _reset() {
     _pointer = null;
     _action = null;
-    _pressedText = null;
   }
 
-  /// Rê chuột: đổi con trỏ khi nằm trên tay nắm cạnh phải Array, trên ảnh
-  /// (di chuyển) hoặc nút góc ảnh (đổi cỡ).
+  /// Rê chuột: đổi con trỏ khi nằm trên tay nắm cạnh phải Array, trên chữ /
+  /// ảnh chọn được (di chuyển) hoặc tay nắm khung chọn (đổi cỡ).
   void _onHover(PointerHoverEvent e) {
     final tool = _c.tool;
     // Tay nắm chỉ tính trên trang đang chọn (nơi controller tra cứu).
     final onActive = _pageAt(e.localPosition) == _c.activePageIndex;
     final w = _world(e);
+    final canSelect = tool == DrawingTool.select ||
+        tool == DrawingTool.text ||
+        tool == DrawingTool.code;
 
-    var image = ImageHover.none;
-    if (onActive) {
-      final corner = _c.selectedImageCornerAt(w);
-      if (corner != null) {
-        image = corner.isEven ? ImageHover.resizeNwse : ImageHover.resizeNesw;
-      } else if (_c.selectedImageContains(w) ||
-          (tool == DrawingTool.select && _c.imageAt(w) != null)) {
-        image = ImageHover.move;
-      }
+    var hover = SelectionHover.none;
+    if (onActive && canSelect && _c.codeCopyButtonAt(w) != null) {
+      hover = SelectionHover.click;
+    } else if (onActive && canSelect) {
+      hover = switch (_c.selectionHandleAt(w)) {
+        SelectionHandle.topLeft ||
+        SelectionHandle.bottomRight =>
+          SelectionHover.resizeNwse,
+        SelectionHandle.topRight ||
+        SelectionHandle.bottomLeft =>
+          SelectionHover.resizeNesw,
+        SelectionHandle.rightEdge ||
+        SelectionHandle.leftEdge =>
+          SelectionHover.resizeEw,
+        SelectionHandle.topEdge ||
+        SelectionHandle.bottomEdge =>
+          SelectionHover.resizeNs,
+        SelectionHandle.body => _c.simPointerAt(w) != null
+            ? SelectionHover.resizeEw
+            : SelectionHover.move,
+        null =>
+          _c.selectableAt(w, includeStamps: tool == DrawingTool.select) != null
+              ? SelectionHover.move
+              : SelectionHover.none,
+      };
     }
-    _c.imageHover = image;
+    _c.selectionHover = hover;
 
     final usable = tool != DrawingTool.hand &&
         tool != DrawingTool.eraser &&
         tool != DrawingTool.select;
     _c.hoverResize = usable &&
-        image == ImageHover.none &&
+        hover == SelectionHover.none &&
         onActive &&
         _c.arrayRightEdgeAt(w) != null;
   }
@@ -389,18 +445,26 @@ class _InputRouterState extends State<InputRouter> {
     if (_c.spaceHeld || _c.tool == DrawingTool.hand) {
       return SystemMouseCursors.grab;
     }
-    switch (_c.imageHover) {
-      case ImageHover.move:
+    switch (_c.selectionHover) {
+      case SelectionHover.move:
         return SystemMouseCursors.move;
-      case ImageHover.resizeNwse:
+      case SelectionHover.resizeNwse:
         return SystemMouseCursors.resizeUpLeftDownRight;
-      case ImageHover.resizeNesw:
+      case SelectionHover.resizeNesw:
         return SystemMouseCursors.resizeUpRightDownLeft;
-      case ImageHover.none:
+      case SelectionHover.resizeEw:
+        return SystemMouseCursors.resizeLeftRight;
+      case SelectionHover.resizeNs:
+        return SystemMouseCursors.resizeUpDown;
+      case SelectionHover.click:
+        return SystemMouseCursors.click;
+      case SelectionHover.none:
         break;
     }
     if (_c.resizeCursor) return SystemMouseCursors.resizeLeftRight;
-    if (_c.tool == DrawingTool.text) return SystemMouseCursors.text;
+    if (_c.tool == DrawingTool.text || _c.tool == DrawingTool.code) {
+      return SystemMouseCursors.text;
+    }
     if (_c.tool == DrawingTool.select) return SystemMouseCursors.basic;
     return SystemMouseCursors.precise;
   }

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../../canvas/drawing_controller.dart';
 import '../../storage/file_actions.dart';
 import '../app_settings.dart';
+import '../sim_picker.dart';
+import '../stamp_picker.dart';
 import '../theme/noteti_theme.dart';
 import '../tool_specs.dart';
 import 'classic_menu_bar.dart';
@@ -65,7 +67,11 @@ class ClassicFrame extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     RepaintBoundary(
-                      child: ToolColumn(controller: controller),
+                      child: ToolColumn(
+                        controller: controller,
+                        onStampLibrary: () => openStampLibrary(context, files),
+                        onSimulator: () => openSimPicker(context, files),
+                      ),
                     ),
                     Expanded(
                       child: Padding(

@@ -5,7 +5,6 @@ import '../models/element.dart';
 import '../models/shape.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
-import '../models/text_node.dart';
 import 'array_recognizer.dart';
 import 'bounds.dart';
 import 'shape_geometry.dart';
@@ -23,7 +22,8 @@ double pointSegmentDistanceSq(
   return cx * cx + cy * cy;
 }
 
-double _cross(double ox, double oy, double ax, double ay, double bx, double by) =>
+double _cross(
+        double ox, double oy, double ax, double ay, double bx, double by) =>
     (ax - ox) * (by - oy) - (ay - oy) * (bx - ox);
 
 /// Hai đoạn cắt nhau thực sự (giao điểm nằm bên trong cả hai).
@@ -68,8 +68,8 @@ bool polylineHitBySegment(List<StrokePoint> pts, double ax, double ay,
 }
 
 /// Tẩy theo nét: đường quét của tẩy (đoạn AB, bán kính [radius]) có chạm [stroke]?
-bool strokeHitBySegment(Stroke stroke, double ax, double ay, double bx,
-    double by, double radius) {
+bool strokeHitBySegment(
+    Stroke stroke, double ax, double ay, double bx, double by, double radius) {
   final sweep = Bounds.fromSegment(ax, ay, bx, by).inflate(radius);
   if (!stroke.bounds.overlaps(sweep)) return false;
   return polylineHitBySegment(
@@ -79,7 +79,9 @@ bool strokeHitBySegment(Stroke stroke, double ax, double ay, double bx,
 /// Tẩy theo đối tượng cho mọi loại phần tử.
 ///
 /// Luôn lọc bằng bounding box trước, chỉ khi giao mới tính chi tiết.
-/// Hình khối & Array chỉ bị tẩy khi chạm viền/vạch; chữ khi chạm khung chữ.
+/// Hình khối & Array chỉ bị tẩy khi chạm viền/vạch. Chữ và ảnh KHÔNG bao giờ
+/// bị tẩy (chọn rồi nhấn Delete để xóa) — quét tẩy qua lời giải viết tay đè
+/// lên chữ / đề bài không làm mất chúng.
 bool elementHitBySegment(CanvasElement e, double ax, double ay, double bx,
     double by, double radius) {
   final sweep = Bounds.fromSegment(ax, ay, bx, by).inflate(radius);
@@ -103,6 +105,5 @@ bool elementHitBySegment(CanvasElement e, double ax, double ay, double bx,
     }
     return false;
   }
-  if (e is TextElement) return true;
   return false;
 }

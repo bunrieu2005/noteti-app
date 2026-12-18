@@ -15,7 +15,7 @@ import '../ui/app_settings.dart';
 import '../ui/board_theme.dart';
 
 enum ExportArea {
-  /// Đúng khung trang 16:9 (mặc định) — 2560 × 1440 px.
+  /// Cả khung trang (mặc định) — 2560 × 1552 px.
   page,
 
   /// Khung bao các nét của trang + lề, cắt trong khung trang.
@@ -38,14 +38,15 @@ abstract final class PngExporter {
     required bool showIndices,
     ExportArea area = ExportArea.page,
   }) async {
+    const pageRect = PageLayout.localPageRect;
     final Rect region;
     if (area == ExportArea.content) {
       final content = contentBounds(elements);
       if (content == null) return null;
-      region = content.inflate(padding).intersect(PageLayout.localPageRect);
+      region = content.inflate(padding).intersect(pageRect);
       if (region.isEmpty) return null;
     } else {
-      region = PageLayout.localPageRect;
+      region = pageRect;
     }
 
     final width = (region.width * pixelRatio).ceil();
@@ -71,7 +72,7 @@ abstract final class PngExporter {
     // Nền + lưới khớp góc trang, giống hệt trên màn hình (không bóng/viền).
     PageSheetPainter.paintPage(
       canvas,
-      PageLayout.localPageRect,
+      pageRect,
       scale: 1,
       palette: palette,
       background: background,

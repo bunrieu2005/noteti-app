@@ -81,3 +81,30 @@ int? cornerAt(BoxRect box, double px, double py, double tolerance) {
   }
   return null;
 }
+
+/// Đổi cỡ [box] bằng cách dời các cạnh được chọn tới ([px], [py]) — kéo
+/// tự do, KHÔNG giữ tỉ lệ (tay nắm cạnh: 1 cạnh; tay nắm góc: 2 cạnh).
+///
+/// Cạnh đối diện đứng yên; khung không nhỏ hơn [minWidth] × [minHeight] và
+/// không bao giờ lật ngược (kéo quá cạnh đối diện thì dừng ở cỡ tối thiểu).
+BoxRect resizeEdges(
+  BoxRect box,
+  double px,
+  double py, {
+  bool left = false,
+  bool right = false,
+  bool top = false,
+  bool bottom = false,
+  double minWidth = 40,
+  double minHeight = 40,
+}) {
+  var l = box.x;
+  var t = box.y;
+  var r = box.x + box.width;
+  var b = box.y + box.height;
+  if (left) l = math.min(px, r - minWidth);
+  if (right) r = math.max(px, l + minWidth);
+  if (top) t = math.min(py, b - minHeight);
+  if (bottom) b = math.max(py, t + minHeight);
+  return (x: l, y: t, width: r - l, height: b - t);
+}

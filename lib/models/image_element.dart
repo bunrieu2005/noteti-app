@@ -12,6 +12,9 @@ import 'element.dart';
 ///   (lịch sử Undo) dùng chung [imageId] và [bytes], nên không tốn thêm bộ
 ///   nhớ; cũng là khóa cache giải mã và khóa bảng ảnh trong file .noteti.
 ///
+/// - [quarterTurns]: số lần xoay 90° theo chiều kim đồng hồ (0..3); khung
+///   [width] × [height] là khung SAU khi xoay.
+///
 /// Ảnh luôn được vẽ dưới mọi loại phần tử khác (xem [ElementRenderer]).
 class ImageElement extends CanvasElement {
   ImageElement({
@@ -21,6 +24,7 @@ class ImageElement extends CanvasElement {
     required this.y,
     required this.width,
     required this.height,
+    this.quarterTurns = 0,
   });
 
   /// Cạnh nhỏ nhất khi thu nhỏ (đơn vị trang).
@@ -32,6 +36,10 @@ class ImageElement extends CanvasElement {
   final double y;
   final double width;
   final double height;
+  final int quarterTurns;
+
+  /// Ảnh đang xoay ngang ↔ dọc so với ảnh gốc.
+  bool get isSideways => quarterTurns.isOdd;
 
   double get right => x + width;
   double get bottom => y + height;
@@ -47,8 +55,13 @@ class ImageElement extends CanvasElement {
   bool contains(double px, double py) =>
       px >= x && px <= right && py >= y && py <= bottom;
 
-  ImageElement copyWith(
-          {double? x, double? y, double? width, double? height}) =>
+  ImageElement copyWith({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    int? quarterTurns,
+  }) =>
       ImageElement(
         imageId: imageId,
         bytes: bytes,
@@ -56,6 +69,7 @@ class ImageElement extends CanvasElement {
         y: y ?? this.y,
         width: width ?? this.width,
         height: height ?? this.height,
+        quarterTurns: quarterTurns ?? this.quarterTurns,
       );
 
   static int _counter = 0;

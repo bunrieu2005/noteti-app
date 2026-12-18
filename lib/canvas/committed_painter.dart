@@ -59,7 +59,7 @@ class CommittedPainter extends CustomPainter {
       palette,
       showIndices: showIndices,
       hiddenIndex: session?.index,
-      cellArrayIndex: session?.arrayIndex,
+      cellArrayIndex: session?.arrayIndex ?? session?.simIndex,
       hiddenCell: session?.cell,
     );
     canvas.restore();

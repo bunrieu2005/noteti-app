@@ -1,9 +1,12 @@
 import 'dart:math' as math;
 
 import '../models/array_element.dart';
+import '../models/code_block.dart';
 import '../models/element.dart';
 import '../models/image_element.dart';
+import '../models/math_stamp.dart';
 import '../models/shape.dart';
+import '../models/sim/sim_element.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
@@ -45,6 +48,22 @@ CanvasElement transformElement(
       color: e.color,
       width: e.width * scale,
       height: e.height * scale,
+      font: e.font,
+      boxWidth: e.boxWidth == null ? null : e.boxWidth! * scale,
+    );
+  }
+  if (e is SimElement) {
+    // Ô to / nhỏ theo [scale]; mọi kích thước khác tính theo cạnh ô.
+    return e.moveTo(x(e.x), y(e.y)).withCell(e.cell * scale);
+  }
+  if (e is CodeBlockElement) {
+    return e.copyWith(
+      x: x(e.x),
+      y: y(e.y),
+      fontSize: e.fontSize * scale,
+      width: e.width * scale,
+      height: e.height * scale,
+      boxWidth: e.boxWidth == null ? null : e.boxWidth! * scale,
     );
   }
   if (e is ArrayElement) {
@@ -55,6 +74,17 @@ CanvasElement transformElement(
       height: e.height * scale,
       values: e.values,
       color: e.color,
+      strokeWidth: e.strokeWidth * scale,
+    );
+  }
+  if (e is MathStampElement) {
+    // Khác với kéo tay nắm (giữ độ dày nét): ở đây cả nội dung thu nhỏ
+    // đều nên nét cũng thu theo.
+    return e.copyWith(
+      x: x(e.x),
+      y: y(e.y),
+      width: e.width * scale,
+      height: e.height * scale,
       strokeWidth: e.strokeWidth * scale,
     );
   }
