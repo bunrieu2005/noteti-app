@@ -6,7 +6,7 @@ import '../storage/file_actions.dart';
 import '../storage/png_exporter.dart';
 import 'app_settings.dart';
 import 'pen_options.dart';
-import 'sim_picker.dart';
+import 'programming_panel.dart';
 import 'stamp_picker.dart';
 import 'theme/noteti_theme.dart';
 import 'theme/themes.dart';
@@ -76,7 +76,6 @@ class Toolbar extends StatelessWidget {
                   tool(DrawingTool.line),
                   tool(DrawingTool.arrow),
                   tool(DrawingTool.text),
-                  tool(DrawingTool.code),
                   _ToolButton(
                     icon: const Icon(Icons.category_outlined),
                     tooltip: 'Thư viện hình học (M) — chóp, lăng trụ, khối '
@@ -84,12 +83,19 @@ class Toolbar extends StatelessWidget {
                     selected: false,
                     onPressed: () => openStampLibrary(context, files),
                   ),
-                  _ToolButton(
-                    icon: const Icon(Icons.data_array),
-                    tooltip: 'Mô phỏng cấu trúc dữ liệu (D) — mảng + con '
-                        'trỏ, bảng QHĐ…',
-                    selected: false,
-                    onPressed: () => openSimPicker(context, files),
+                  // Khối lập trình: Code + Mô phỏng + … (bảng nổi bên dưới).
+                  Builder(
+                    builder: (context) => _ToolButton(
+                      icon: const Icon(Icons.terminal),
+                      tooltip: 'Lập trình — khối code (K), mô phỏng cấu trúc '
+                          'dữ liệu (D)…',
+                      selected: c.tool == DrawingTool.code,
+                      onPressed: () => openProgrammingPanel(
+                        context,
+                        controller: c,
+                        files: files,
+                      ),
+                    ),
                   ),
                   const _Separator(),
                   _ToolButton(

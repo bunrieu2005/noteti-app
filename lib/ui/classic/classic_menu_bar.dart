@@ -131,16 +131,26 @@ class ClassicMenuBar extends StatelessWidget {
                               },
                               child: const Text('Thư viện hình học…'),
                             ),
-                            MenuItemButton(
+                            SubmenuButton(
                               leadingIcon:
                                   const Icon(Icons.data_array, size: 16),
-                              shortcut: const SingleActivator(
-                                  LogicalKeyboardKey.keyD),
-                              onPressed: () async {
-                                await openSimPicker(context, files);
-                                onAction();
-                              },
-                              child: const Text('Mô phỏng cấu trúc dữ liệu…'),
+                              menuChildren: [
+                                for (final kind in SimKind.values)
+                                  MenuItemButton(
+                                    leadingIcon: Icon(kind.icon, size: 16),
+                                    shortcut: kind == SimKind.array
+                                        ? const SingleActivator(
+                                            LogicalKeyboardKey.keyD)
+                                        : null,
+                                    onPressed: () async {
+                                      await openSimPicker(context, files,
+                                          kind: kind);
+                                      onAction();
+                                    },
+                                    child: Text('${kind.label}…'),
+                                  ),
+                              ],
+                              child: const Text('Mô phỏng cấu trúc dữ liệu'),
                             ),
                             const Divider(height: 6),
                             MenuItemButton(

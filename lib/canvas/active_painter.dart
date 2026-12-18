@@ -79,15 +79,25 @@ class ActivePainter extends CustomPainter {
           style: active.selectionStyle);
     }
     // Ô đang chọn trong mảng / bảng mô phỏng: viền liền đậm màu nhấn.
+    final focusPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round
+      ..color = selectionColor;
     final focus = active.cellFocus;
     if (focus != null) {
-      canvas.drawRect(
-        cam.toScreenRect(focus.shift(origin)).deflate(1),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..color = selectionColor,
-      );
+      final r = cam.toScreenRect(focus.shift(origin));
+      if (active.roundFocus) {
+        canvas.drawOval(r.inflate(2), focusPaint);
+      } else {
+        canvas.drawRect(r.deflate(1), focusPaint);
+      }
+    }
+    // Cạnh đồ thị đang chọn: vẽ đè nét đậm màu nhấn.
+    final edge = active.edgeFocus;
+    if (edge != null) {
+      canvas.drawLine(cam.toScreen(edge.$1 + origin),
+          cam.toScreen(edge.$2 + origin), focusPaint..strokeWidth = 4);
     }
   }
 

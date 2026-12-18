@@ -12,6 +12,9 @@ import 'package:noteti/geometry/sim_layout.dart';
 import 'package:noteti/main.dart';
 import 'package:noteti/models/sim/sim_array.dart';
 import 'package:noteti/models/sim/sim_element.dart';
+import 'package:noteti/models/sim/sim_graph.dart';
+import 'package:noteti/models/sim/sim_stack_queue.dart';
+import 'package:noteti/models/sim/sim_var.dart';
 import 'package:noteti/ui/classic/retro_box.dart';
 import 'package:noteti/ui/eraser_icon.dart';
 import 'package:noteti/ui/page_overview.dart';
@@ -231,12 +234,83 @@ void main() {
       expect(find.descendant(of: toolbar, matching: find.text('C++')),
           findsOneWidget);
     });
+    testWidgets('Mảng: Tăng dần sắp giá trị đã gõ; Giảm dần khi trống → '
+        'số ngẫu nhiên giảm dần', (tester) async {
+      await tester.pumpWidget(_minimal);
+      final c =
+          tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).controller;
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Giá trị'), '1 2 4 2 5');
+      await tester.tap(find.text('Tăng dần'));
+      await tester.pump();
+      await tester.tap(find.text('Chèn'));
+      await tester.pumpAndSettle();
+      expect((c.elements.last as SimArray).values, ['1', '2', '2', '4', '5']);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await tester.pumpAndSettle();
+      // Tích Tăng dần rồi Giảm dần → chỉ còn Giảm dần.
+      await tester.tap(find.text('Tăng dần'));
+      await tester.tap(find.text('Giảm dần'));
+      await tester.pump();
+      await tester.tap(find.text('Chèn'));
+      await tester.pumpAndSettle();
+      final v = (c.elements.last as SimArray).values.map(int.parse).toList();
+      expect(v.length, 8);
+      expect(v, [...v]..sort((a, b) => b.compareTo(a)));
+    });
+
+    testWidgets('Mảng: nút Biến thay Xóa màu; chỉ hỏi tên → biến độc lập',
+        (tester) async {
+      await tester.pumpWidget(_minimal);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chèn'));
+      await tester.pumpAndSettle();
+      final c =
+          tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).controller;
+      final toolbar = find.byType(SelectionToolbar);
+      expect(find.byTooltip('Xóa màu mọi ô'), findsNothing);
+      final btn = find.descendant(of: toolbar, matching: find.text('Biến'));
+      await tester.ensureVisible(btn);
+      await tester.tap(btn);
+      await tester.pumpAndSettle();
+      // Chỉ có ô tên, không có ô giá trị.
+      expect(find.widgetWithText(TextField, 'Giá trị'), findsNothing);
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Tên biến'), 'sum, ans');
+      await tester.tap(find.text('Đặt'));
+      await tester.pumpAndSettle();
+      expect(c.elements.length, 3);
+      expect([for (final e in c.elements.skip(1)) (e as SimVar).name],
+          ['sum', 'ans']);
+      expect((c.elements.last as SimVar).value, '');
+      // Biến đang chọn: thanh nổi có Đổi tên, không có nút Biến.
+      expect(find.byTooltip('Đổi tên "ans"'), findsOneWidget);
+      expect(find.descendant(of: toolbar, matching: find.text('Biến')),
+          findsNothing);
+    });
+
     testWidgets('D → Mô phỏng mảng: thanh nổi, chuột phải tô màu, con trỏ',
         (tester) async {
       await tester.pumpWidget(_minimal);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
       await tester.pumpAndSettle();
-      expect(find.text('Mô phỏng cấu trúc dữ liệu'), findsOneWidget);
+      // D chỉ mở form Mảng 1 chiều (không có lựa chọn loại khác).
+      expect(find.text('Mảng 1 chiều'), findsOneWidget);
+      expect(find.text('Ngăn xếp (Stack)'), findsNothing);
+      // Không còn ngẫu nhiên / khoảng Từ–Đến / dòng hướng dẫn.
+      expect(find.text('Ngẫu nhiên'), findsNothing);
+      expect(find.text('Từ'), findsNothing);
+      expect(find.textContaining('Bấm ô'), findsNothing);
+      await tester.enterText(find.widgetWithText(TextField, 'Tên mảng'), 'a');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Giá trị'), '5, 2, 9, 1, 7');
+      await tester.pump();
       await tester.tap(find.text('Chèn'));
       await tester.pumpAndSettle();
 
@@ -244,6 +318,7 @@ void main() {
           tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).controller;
       final a = c.elements.single as SimArray;
       expect(a.values, ['5', '2', '9', '1', '7']);
+      expect(a.name, 'a');
       final toolbar = find.byType(SelectionToolbar);
       expect(find.descendant(of: toolbar, matching: find.text('mid')),
           findsOneWidget);
@@ -271,6 +346,83 @@ void main() {
       final undone = c.elements.single as SimArray;
       expect(undone.pointers, isEmpty);
       expect(undone.marks[2], CellMark.none);
+    });
+    testWidgets('Stack: gõ giá trị + Enter → Push; Pop; Ctrl+Z từng bước',
+        (tester) async {
+      await tester.pumpWidget(_minimal);
+      await _openSimFromPanel(tester, 'Ngăn xếp / Hàng đợi');
+      expect(find.text('Ngăn xếp / Hàng đợi'), findsOneWidget); // tiêu đề
+      expect(find.text('Ngăn xếp (Stack)'), findsOneWidget);
+      expect(find.text('Mảng 1 chiều'), findsNothing);
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Giá trị'), '3, 7, 1');
+      await tester.tap(find.text('Chèn'));
+      await tester.pumpAndSettle();
+
+      final c =
+          tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).controller;
+      SimStack stack() => c.elements.single as SimStack;
+      expect(stack().items, ['3', '7', '1']);
+
+      final toolbar = find.byType(SelectionToolbar);
+      final field =
+          find.descendant(of: toolbar, matching: find.byType(TextField));
+      await tester.enterText(field, '42');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(stack().items, ['3', '7', '1', '42']);
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+
+      await tester
+          .tap(find.descendant(of: toolbar, matching: find.text('Pop')));
+      await tester.pump();
+      expect(stack().items, ['3', '7', '1']);
+      expect(stack().lastOut, '42');
+
+      // Undo lùi đúng bước Pop.
+      c.undo();
+      await tester.pump();
+      expect(stack().items, ['3', '7', '1', '42']);
+    });
+    testWidgets('Đồ thị: Nối cạnh bấm 2 đỉnh, Esc thoát, Delete xóa đỉnh',
+        (tester) async {
+      await tester.pumpWidget(_minimal);
+      await _openSimFromPanel(tester, 'Cây nhị phân');
+      await tester.tap(find.text('Chèn'));
+      await tester.pumpAndSettle();
+
+      final c =
+          tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).controller;
+      SimGraph graph() => c.elements.single as SimGraph;
+      expect(graph().vertices.length, 7);
+      Offset vertex(int i) => c.camera.toScreen(PageLayout.origin(0) +
+          Offset(graph().center(i).x, graph().center(i).y));
+
+      final toolbar = find.byType(SelectionToolbar);
+      final connect =
+          find.descendant(of: toolbar, matching: find.text('Nối cạnh'));
+      await tester.ensureVisible(connect);
+      await tester.tap(connect);
+      await tester.pump();
+      expect(c.simConnectMode, isTrue);
+      for (final v in [4, 3]) {
+        await tester.pump(const Duration(seconds: 1));
+        await _mouseDrag(tester, [vertex(v)]);
+      }
+      expect(graph().edgeIndex(3, 4), greaterThanOrEqualTo(0));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(c.simConnectMode, isFalse);
+      expect(c.selectedSim, isNotNull);
+
+      await tester.pump(const Duration(seconds: 1));
+      await _mouseDrag(tester, [vertex(4)]);
+      expect(c.simFocus, 4);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(graph().vertices.length, 6);
+      expect(graph().edgeIndex(3, 4), -1);
     });
   });
 
@@ -552,4 +704,90 @@ void main() {
       expect(_retro(tester, 'Trang 1').selected, isTrue);
     });
   });
+
+  group('Khối lập trình', () {
+    const cellTip = 'Lập trình — khối code (K), mô phỏng cấu trúc dữ liệu (D)…';
+
+    Future<void> openPanel(WidgetTester tester) async {
+      await tester.tap(find.text('Lập trình'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khối lập trình'), findsOneWidget);
+    }
+
+    testWidgets('Bấm Lập trình → bảng nhóm Code / Mô phỏng / Sắp có',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      // Code và Mô phỏng không còn là 2 ô riêng trong cột công cụ.
+      expect(find.text('Mô phỏng'), findsNothing);
+      await openPanel(tester);
+      expect(find.text('Mô phỏng cấu trúc dữ liệu'), findsOneWidget);
+      expect(find.text('Cây nhị phân'), findsOneWidget);
+
+      // Mục "Sắp có" không làm gì; Esc đóng bảng.
+      await tester.ensureVisible(find.text('Sắp xếp từng bước'));
+      await tester.tap(find.text('Sắp xếp từng bước'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Khối lập trình'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Khối lập trình'), findsNothing);
+
+      // Cây nhị phân → hộp thoại chỉ có form Cây nhị phân.
+      await openPanel(tester);
+      await tester.tap(find.text('Cây nhị phân'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đánh số'), findsOneWidget);
+      expect(find.text('Đồ thị'), findsNothing);
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('Khối code → chọn công cụ Code, ô Lập trình sáng lên',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      expect(_retro(tester, cellTip).selected, isFalse);
+      await openPanel(tester);
+      await tester.tap(find.text('Khối code'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khối lập trình'), findsNothing);
+      expect(_retro(tester, cellTip).selected, isTrue);
+      expect(find.textContaining('Bấm để gõ code'), findsOneWidget);
+    });
+
+    testWidgets('Bảng 2 chiều / QHĐ → hộp thoại Mô phỏng mở sẵn tab Bảng',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      await openPanel(tester);
+      await tester.tap(find.text('Bảng 2 chiều / QHĐ'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khối lập trình'), findsNothing);
+      expect(find.textContaining('Số hàng'), findsOneWidget);
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Số hàng'), findsNothing);
+    });
+
+    testWidgets('Minimal: nút Lập trình trên thanh nổi mở cùng bảng',
+        (tester) async {
+      await tester.pumpWidget(_minimal);
+      await tester.ensureVisible(find.byTooltip(cellTip));
+      await tester.tap(find.byTooltip(cellTip));
+      await tester.pumpAndSettle();
+      expect(find.text('Khối lập trình'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng (Esc)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khối lập trình'), findsNothing);
+    });
+  });
+}
+
+/// Mở bảng Khối lập trình (nút trên thanh nổi Minimal) rồi bấm mục [tile]
+/// → hộp thoại Mô phỏng của đúng loại đó.
+Future<void> _openSimFromPanel(WidgetTester tester, String tile) async {
+  const tip = 'Lập trình — khối code (K), mô phỏng cấu trúc dữ liệu (D)…';
+  await tester.ensureVisible(find.byTooltip(tip));
+  await tester.tap(find.byTooltip(tip));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(tile));
+  await tester.pumpAndSettle();
 }

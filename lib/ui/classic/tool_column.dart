@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 
 import '../../canvas/drawing_controller.dart';
+import '../../storage/file_actions.dart';
+import '../programming_panel.dart';
 import '../theme/noteti_theme.dart';
 import '../tool_specs.dart';
 import 'retro_box.dart';
@@ -12,8 +14,8 @@ class ToolColumn extends StatelessWidget {
   const ToolColumn({
     super.key,
     required this.controller,
+    required this.files,
     required this.onStampLibrary,
-    required this.onSimulator,
   });
 
   static const double cellWidth = 64;
@@ -21,7 +23,7 @@ class ToolColumn extends StatelessWidget {
 
   /// Nhóm công cụ: vẽ · hình · điều hướng.
   static const List<List<DrawingTool>> _groups = <List<DrawingTool>>[
-    [DrawingTool.pen, DrawingTool.eraser, DrawingTool.text, DrawingTool.code],
+    [DrawingTool.pen, DrawingTool.eraser, DrawingTool.text],
     [
       DrawingTool.rectangle,
       DrawingTool.ellipse,
@@ -36,8 +38,8 @@ class ToolColumn extends StatelessWidget {
   /// Mở Thư viện hình học (ô "Hình học" dưới nhóm hình).
   final VoidCallback onStampLibrary;
 
-  /// Mở hộp thoại Mô phỏng cấu trúc dữ liệu.
-  final VoidCallback onSimulator;
+  /// Cho bảng Khối lập trình (chèn mô phỏng...).
+  final FileActions files;
 
   @override
   Widget build(BuildContext context) {
@@ -83,26 +85,13 @@ class ToolColumn extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (g == 1)
+                // Khối lập trình (Code + Mô phỏng + …) cuối nhóm vẽ.
+                if (g == 0)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
-                    child: RetroButton(
-                      width: cellWidth,
-                      height: cellHeight,
-                      tooltip: 'Mô phỏng cấu trúc dữ liệu (D) — mảng, bảng '
-                          'QHĐ…',
-                      onPressed: onSimulator,
-                      child: const Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.data_array, size: 20),
-                          SizedBox(height: 3),
-                          Text('Mô phỏng',
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.fade),
-                        ],
-                      ),
+                    child: _ProgrammingCell(
+                      controller: controller,
+                      files: files,
                     ),
                   ),
               ],
@@ -132,6 +121,39 @@ class ToolColumn extends StatelessWidget {
             softWrap: false,
             overflow: TextOverflow.fade,
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ô "Lập trình": bấm → bảng Khối lập trình nổi bên phải. Sáng lên khi đang
+/// dùng công cụ Code.
+class _ProgrammingCell extends StatelessWidget {
+  const _ProgrammingCell({required this.controller, required this.files});
+
+  final DrawingController controller;
+  final FileActions files;
+
+  @override
+  Widget build(BuildContext context) {
+    return RetroButton(
+      width: ToolColumn.cellWidth,
+      height: ToolColumn.cellHeight,
+      tooltip: 'Lập trình — khối code (K), mô phỏng cấu trúc dữ liệu (D)…',
+      selected: controller.tool == DrawingTool.code,
+      onPressed: () => openProgrammingPanel(
+        context,
+        controller: controller,
+        files: files,
+      ),
+      child: const Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.terminal, size: 20),
+          SizedBox(height: 3),
+          Text('Lập trình',
+              maxLines: 1, softWrap: false, overflow: TextOverflow.fade),
         ],
       ),
     );

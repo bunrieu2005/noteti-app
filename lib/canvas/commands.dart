@@ -18,6 +18,21 @@ class AddElementCommand implements DrawCommand {
   void revert(List<CanvasElement> elements) => elements.removeLast();
 }
 
+/// Thêm nhiều phần tử vào cuối trong 1 bước (vd: tạo vài biến cùng lúc).
+class AddElementsCommand implements DrawCommand {
+  AddElementsCommand(List<CanvasElement> added)
+      : added = List<CanvasElement>.unmodifiable(added);
+
+  final List<CanvasElement> added;
+
+  @override
+  void apply(List<CanvasElement> elements) => elements.addAll(added);
+
+  @override
+  void revert(List<CanvasElement> elements) =>
+      elements.removeRange(elements.length - added.length, elements.length);
+}
+
 /// Một phần tử bị xóa cùng vị trí của nó tại thời điểm xóa.
 class RemovedElement {
   const RemovedElement(this.index, this.element);

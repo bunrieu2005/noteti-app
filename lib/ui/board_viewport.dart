@@ -104,10 +104,9 @@ class BoardViewport extends StatelessWidget {
                   // Dán: code → khối code, chữ → khối chữ, ảnh → ảnh.
                   const SingleActivator(LogicalKeyboardKey.keyV, control: true):
                       files.paste,
-                  const SingleActivator(LogicalKeyboardKey.delete):
-                      c.deleteSelected,
+                  const SingleActivator(LogicalKeyboardKey.delete): c.deleteKey,
                   const SingleActivator(LogicalKeyboardKey.backspace):
-                      c.deleteSelected,
+                      c.deleteKey,
                   const SingleActivator(LogicalKeyboardKey.keyV): () =>
                       _setTool(DrawingTool.select),
                   const SingleActivator(LogicalKeyboardKey.keyH): () =>

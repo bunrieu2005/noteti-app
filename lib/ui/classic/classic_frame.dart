@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import '../../canvas/drawing_controller.dart';
 import '../../storage/file_actions.dart';
 import '../app_settings.dart';
-import '../sim_picker.dart';
 import '../stamp_picker.dart';
 import '../theme/noteti_theme.dart';
 import '../tool_specs.dart';
@@ -69,8 +68,8 @@ class ClassicFrame extends StatelessWidget {
                     RepaintBoundary(
                       child: ToolColumn(
                         controller: controller,
+                        files: files,
                         onStampLibrary: () => openStampLibrary(context, files),
-                        onSimulator: () => openSimPicker(context, files),
                       ),
                     ),
                     Expanded(

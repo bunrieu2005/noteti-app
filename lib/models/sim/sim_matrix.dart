@@ -14,6 +14,7 @@ class SimMatrix extends SimElement {
     this.cell = SimElement.defaultCell,
     List<String>? values,
     List<CellMark>? marks,
+    this.name = '',
   })  : assert(rows >= 1 && cols >= 1, 'Bảng cần ít nhất 1×1'),
         values = List<String>.unmodifiable([
           for (var i = 0; i < rows * cols; i++)
@@ -38,6 +39,8 @@ class SimMatrix extends SimElement {
   final int cols;
   final List<String> values;
   final List<CellMark> marks;
+  @override
+  final String name;
 
   /// Bề rộng cột chỉ số hàng (bên trái).
   double get rowBand => cell * 0.6;
@@ -46,13 +49,13 @@ class SimMatrix extends SimElement {
   double get colBand => cell * 0.45;
 
   double get gridLeft => x + rowBand;
-  double get gridTop => y + colBand;
+  double get gridTop => top + colBand;
 
   @override
   double get width => rowBand + cols * cell;
 
   @override
-  double get height => colBand + rows * cell;
+  double get height => titleBand + colBand + rows * cell;
 
   @override
   Bounds get bounds => Bounds(x, y, x + width, y + height);
@@ -67,6 +70,7 @@ class SimMatrix extends SimElement {
     double? cell,
     List<String>? values,
     List<CellMark>? marks,
+    String? name,
   }) =>
       SimMatrix(
         x: x ?? this.x,
@@ -76,7 +80,11 @@ class SimMatrix extends SimElement {
         cell: cell ?? this.cell,
         values: values ?? this.values,
         marks: marks ?? this.marks,
+        name: name ?? this.name,
       );
+
+  @override
+  SimMatrix withName(String name) => copyWith(name: SimElement.cleanName(name));
 
   @override
   SimMatrix moveTo(double x, double y) => copyWith(x: x, y: y);
@@ -92,6 +100,21 @@ class SimMatrix extends SimElement {
 
   SimMatrix clearMarks() => copyWith(marks: const <CellMark>[]);
 
+  @override
+  List<String> get cellValues => values;
+
+  @override
+  List<CellMark> get cellMarks => marks;
+
+  @override
+  SimMatrix withCellValue(int i, String value) => withValue(i, value);
+
+  @override
+  SimMatrix withCellMark(int i, CellMark mark) => withMark(i, mark);
+
+  @override
+  SimMatrix clearCellMarks() => clearMarks();
+
   /// Đổi số hàng / cột, giữ giá trị & màu các ô còn nằm trong bảng.
   SimMatrix resized(int rows, int cols) {
     final r = rows.clamp(1, maxRows);
@@ -103,6 +126,7 @@ class SimMatrix extends SimElement {
       rows: r,
       cols: c,
       cell: cell,
+      name: name,
       values: [
         for (var i = 0; i < r; i++)
           for (var j = 0; j < c; j++)

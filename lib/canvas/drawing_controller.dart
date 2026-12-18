@@ -22,7 +22,11 @@ import '../models/page_document.dart';
 import '../models/shape.dart';
 import '../models/sim/sim_array.dart';
 import '../models/sim/sim_element.dart';
+import '../models/sim/sim_graph.dart';
+import '../models/sim/sim_linked_list.dart';
 import '../models/sim/sim_matrix.dart';
+import '../models/sim/sim_stack_queue.dart';
+import '../models/sim/sim_var.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
@@ -229,6 +233,16 @@ class ActiveLayer extends ChangeNotifier {
   /// Ô đang chọn trong đối tượng mô phỏng (viền đậm), null = không có.
   Rect? get cellFocus => _cellFocus;
 
+  bool _roundFocus = false;
+
+  /// [cellFocus] là đỉnh đồ thị → vẽ viền tròn.
+  bool get roundFocus => _roundFocus;
+
+  (Offset, Offset)? _edgeFocus;
+
+  /// Cạnh đồ thị đang chọn (vẽ đậm màu nhấn), null = không có.
+  (Offset, Offset)? get edgeFocus => _edgeFocus;
+
   /// Không có gì để vẽ (không nét, hình nháp, hình nắn, vòng tẩy, vùng chọn).
   bool get isEmpty =>
       _points.isEmpty &&
@@ -238,15 +252,22 @@ class ActiveLayer extends ChangeNotifier {
       _selection == null;
 
   void setSelection(Rect? rect,
-      {SelectionStyle style = SelectionStyle.image, Rect? cellFocus}) {
+      {SelectionStyle style = SelectionStyle.image,
+      Rect? cellFocus,
+      bool roundFocus = false,
+      (Offset, Offset)? edgeFocus}) {
     if (rect == _selection &&
         style == _selectionStyle &&
-        cellFocus == _cellFocus) {
+        cellFocus == _cellFocus &&
+        roundFocus == _roundFocus &&
+        edgeFocus == _edgeFocus) {
       return;
     }
     _selection = rect;
     _selectionStyle = style;
     _cellFocus = cellFocus;
+    _roundFocus = roundFocus;
+    _edgeFocus = edgeFocus;
     notifyListeners();
   }
 
@@ -1133,6 +1154,19 @@ class DrawingController extends ChangeNotifier {
   /// Ô đang chọn trong đối tượng mô phỏng đang chọn (xem [simFocus]).
   int? _simFocus;
 
+  /// Đồ thị: cạnh đang chọn (xem [SimInteraction.simEdgeFocus]).
+  int? _simEdgeFocus;
+
+  /// Đồ thị: đang ở chế độ [Nối cạnh] / đỉnh đầu đã bấm.
+  bool _connectMode = false;
+  int? _connectFrom;
+
+  /// Đồ thị: đỉnh đang kéo, null = kéo khung.
+  int? _dragVertex;
+
+  /// Lượt bấm đã xử lý xong (nối cạnh) — kéo tiếp không làm gì.
+  bool _dragFrozen = false;
+
   /// Bấm đúp ảnh → xin thay ảnh khác ([FileActions] mở hộp thoại chọn file).
   void Function(int index)? onReplaceImage;
 
@@ -1177,7 +1211,12 @@ class DrawingController extends ChangeNotifier {
   }
 
   void _setSelected(int? index) {
-    if (index != _selected) _simFocus = null;
+    if (index != _selected) {
+      _simFocus = null;
+      _simEdgeFocus = null;
+      _connectMode = false;
+      _connectFrom = null;
+    }
     _selected = index;
     _syncSelection();
   }
@@ -1199,9 +1238,16 @@ class DrawingController extends ChangeNotifier {
     final e = isEditingText ? null : selectedElement;
     final focus = simFocus;
     Rect? cellFocus;
-    if (e is SimElement && focus != null) {
-      final b = simCellBox(e, focus);
+    (Offset, Offset)? edgeFocus;
+    final vertex = e is SimGraph && _connectMode ? _connectFrom : focus;
+    if (e is SimElement && vertex != null && vertex < simCellCount(e)) {
+      final b = simCellBox(e, vertex);
       cellFocus = Rect.fromLTWH(b.x, b.y, b.width, b.height);
+    }
+    final edge = simEdgeFocus;
+    if (e is SimGraph && edge != null) {
+      final s = edgeShape(e, edge);
+      edgeFocus = (Offset(s.x1, s.y1), Offset(s.x2, s.y2));
     }
     active.setSelection(
       e == null ? null : frameOf(e),
@@ -1213,6 +1259,8 @@ class DrawingController extends ChangeNotifier {
         _ => SelectionStyle.image,
       },
       cellFocus: cellFocus,
+      roundFocus: e is SimGraph,
+      edgeFocus: edgeFocus,
     );
   }
 
@@ -1321,7 +1369,11 @@ class DrawingController extends ChangeNotifier {
     _dragHandle = handle;
     _setSelected(index);
     _dragPointer = null;
-    if (e is SimElement && handle == SelectionHandle.body) {
+    _dragVertex = null;
+    _dragFrozen = false;
+    if (e is SimGraph && handle == SelectionHandle.body) {
+      _beginGraphDrag(e, start);
+    } else if (e is SimElement && handle == SelectionHandle.body) {
       // Bấm vào con trỏ → kéo con trỏ; bấm vào ô → chọn ô (thanh nổi đổi
       // màu ô đó); kéo tiếp → di chuyển cả khung.
       _dragPointer = e is SimArray
@@ -1363,6 +1415,8 @@ class DrawingController extends ChangeNotifier {
     _dragOriginal = null;
     _dragHandle = null;
     _dragPointer = null;
+    _dragVertex = null;
+    _dragFrozen = false;
     if (i == null || original == null) return;
     final current = _elements[i];
     if (identical(current, original)) {
@@ -1524,10 +1578,23 @@ class DrawingController extends ChangeNotifier {
     return true;
   }
 
+  /// Phím Delete / Backspace: đồ thị đang chọn đỉnh / cạnh → xóa đỉnh /
+  /// cạnh đó; còn lại như [deleteSelected].
+  bool deleteKey() {
+    if (_busy) return false;
+    if (_deleteGraphFocus()) {
+      notifyListeners();
+      return true;
+    }
+    return deleteSelected();
+  }
+
   /// Esc: đang gõ → xác nhận; đang chọn → bỏ chọn; Tổng quan → về Viết.
   void escape() {
     if (isEditingText) {
       commitTextEdit();
+    } else if (_connectMode && selectedElement is SimGraph) {
+      toggleSimConnect();
     } else if (selectedIndex != null) {
       select(null);
     } else {

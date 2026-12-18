@@ -12,7 +12,11 @@ import '../models/page_document.dart';
 import '../models/shape.dart';
 import '../models/sim/sim_array.dart';
 import '../models/sim/sim_element.dart';
+import '../models/sim/sim_graph.dart';
+import '../models/sim/sim_linked_list.dart';
 import '../models/sim/sim_matrix.dart';
+import '../models/sim/sim_stack_queue.dart';
+import '../models/sim/sim_var.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
@@ -206,7 +210,8 @@ List<CanvasElement> _decodeElements(
   final elements = <CanvasElement>[];
   for (var i = 0; i < raw.length; i++) {
     try {
-      elements.add(_decodeElement(_asMap(raw[i], 'phần tử'), images));
+      final map = _asMap(raw[i], 'phần tử');
+      elements.add(_withSimName(_decodeElement(map, images), map));
     } on FormatException catch (e) {
       throw FormatException('${prefix}phần tử #${i + 1}: ${e.message}');
     }
@@ -217,6 +222,21 @@ List<CanvasElement> _decodeElements(
 // ------------------------------------------------------------ Phần tử
 
 Map<String, Object?> _encodeElement(CanvasElement e) {
+  final map = _encodeElementBody(e);
+  // Tên đối tượng mô phỏng (mảng a, bảng dp, ngăn xếp S...).
+  if (e is SimElement && e.name.isNotEmpty) map['name'] = e.name;
+  return map;
+}
+
+/// Đọc tên đối tượng mô phỏng (thiếu / sai kiểu → không tên).
+CanvasElement _withSimName(CanvasElement e, Map<String, Object?> m) {
+  final name = m['name'];
+  return e is SimElement && name is String && name.isNotEmpty
+      ? e.withName(name)
+      : e;
+}
+
+Map<String, Object?> _encodeElementBody(CanvasElement e) {
   if (e is Stroke) {
     final stride = e.pressureSensitive;
     return <String, Object?>{
@@ -293,6 +313,17 @@ Map<String, Object?> _encodeElement(CanvasElement e) {
         ],
     };
   }
+  if (e is SimVar) {
+    // Tên biến lưu chung ở khóa "name".
+    return <String, Object?>{
+      'type': 'sim-var',
+      'x': _r(e.x),
+      'y': _r(e.y),
+      'cell': _r(e.cell),
+      'value': e.value,
+      if (e.mark != CellMark.none) 'mark': e.mark.name,
+    };
+  }
   if (e is SimMatrix) {
     return <String, Object?>{
       'type': 'sim-matrix',
@@ -304,6 +335,57 @@ Map<String, Object?> _encodeElement(CanvasElement e) {
       'values': e.values,
       if (e.marks.any((m) => m != CellMark.none))
         'marks': [for (final m in e.marks) m.name],
+    };
+  }
+  if (e is SimGraph) {
+    return <String, Object?>{
+      'type': 'graph',
+      'x': _r(e.x),
+      'y': _r(e.y),
+      'cell': _r(e.cell),
+      'width': _r(e.width),
+      'height': _r(e.height),
+      'vertices': [
+        for (final v in e.vertices)
+          <String, Object?>{
+            'label': v.label,
+            'x': _r(v.fx, 10000),
+            'y': _r(v.fy, 10000),
+            if (v.mark != CellMark.none) 'mark': v.mark.name,
+          },
+      ],
+      'edges': [
+        for (final d in e.edges)
+          <String, Object?>{
+            'from': d.from,
+            'to': d.to,
+            if (d.weight.isNotEmpty) 'weight': d.weight,
+          },
+      ],
+      if (e.directed) 'directed': true,
+      if (e.weighted) 'weighted': true,
+      if (e.letters) 'letters': true,
+    };
+  }
+  if (e is SimContainer || e is SimLinkedList) {
+    final sim = e as SimElement;
+    final out = switch (e) {
+      SimStack st => st.lastOut,
+      SimQueue q => q.lastOut,
+      _ => null,
+    };
+    return <String, Object?>{
+      'type': switch (e) {
+        SimStack() => 'stack',
+        SimQueue() => 'queue',
+        _ => 'list',
+      },
+      'x': _r(sim.x),
+      'y': _r(sim.y),
+      'cell': _r(sim.cell),
+      'values': sim.cellValues,
+      if (sim.hasMarks) 'marks': [for (final m in sim.cellMarks) m.name],
+      if (out != null) 'lastOut': out,
     };
   }
   if (e is ArrayElement) {
@@ -432,6 +514,14 @@ CanvasElement _decodeElement(
             }(),
         ],
       );
+    case 'sim-var':
+      return SimVar(
+        x: _num(m, 'x'),
+        y: _num(m, 'y'),
+        cell: SimElement.clampCell(_positive(m, 'cell')),
+        value: m['value'] is String ? m['value'] as String : '',
+        mark: CellMark.byName(m['mark']),
+      );
     case 'sim-matrix':
       final rows = _int(m, 'rows');
       final cols = _int(m, 'cols');
@@ -449,6 +539,69 @@ CanvasElement _decodeElement(
         cell: SimElement.clampCell(_positive(m, 'cell')),
         values: _strings(m, 'values'),
         marks: _marks(m),
+      );
+    case 'stack' || 'queue':
+      final items = _strings(m, 'values');
+      if (items.length > SimContainer.maxLength) {
+        throw const FormatException('ngăn xếp / hàng đợi quá dài');
+      }
+      final cell = SimElement.clampCell(_positive(m, 'cell'));
+      final lastOut = m['lastOut'] is String ? m['lastOut'] as String : null;
+      return type == 'stack'
+          ? SimStack(
+              x: _num(m, 'x'),
+              y: _num(m, 'y'),
+              cell: cell,
+              items: items,
+              marks: _marks(m),
+              lastOut: lastOut)
+          : SimQueue(
+              x: _num(m, 'x'),
+              y: _num(m, 'y'),
+              cell: cell,
+              items: items,
+              marks: _marks(m),
+              lastOut: lastOut);
+    case 'list':
+      return SimLinkedList(
+        x: _num(m, 'x'),
+        y: _num(m, 'y'),
+        cell: SimElement.clampCell(_positive(m, 'cell')),
+        values: _strings(m, 'values'),
+        marks: _marks(m),
+      );
+    case 'graph':
+      final vertices = [
+        for (final raw in _list(m, 'vertices'))
+          () {
+            final v = _asMap(raw, 'đỉnh');
+            return SimVertex(_str(v, 'label'), _num(v, 'x').clamp(0.0, 1.0),
+                _num(v, 'y').clamp(0.0, 1.0),
+                mark: CellMark.byName(v['mark']));
+          }(),
+      ];
+      if (vertices.length > SimGraph.maxVertices) {
+        throw const FormatException('đồ thị quá nhiều đỉnh');
+      }
+      return SimGraph(
+        x: _num(m, 'x'),
+        y: _num(m, 'y'),
+        cell: SimElement.clampCell(_positive(m, 'cell')),
+        width: _positive(m, 'width'),
+        height: _positive(m, 'height'),
+        vertices: vertices,
+        edges: [
+          for (final raw in _list(m, 'edges'))
+            () {
+              final d = _asMap(raw, 'cạnh');
+              final w = d['weight'];
+              return SimEdge(
+                  _int(d, 'from'), _int(d, 'to'), w is String ? w : '');
+            }(),
+        ],
+        directed: m['directed'] == true,
+        weighted: m['weighted'] == true,
+        letters: m['letters'] == true,
       );
     case 'array':
       final values = _list(m, 'values');
