@@ -24,6 +24,7 @@ class MathStampElement extends CanvasElement {
     required this.strokeWidth,
     this.showLabels = true,
     this.showConstruction = true,
+    this.dashed = false,
   });
 
   /// Cạnh nhỏ nhất khi thu nhỏ / kéo hẹp (đơn vị trang) — hình không bị
@@ -40,6 +41,9 @@ class MathStampElement extends CanvasElement {
   final double strokeWidth;
   final bool showLabels;
   final bool showConstruction;
+
+  /// Vẽ nét chính bằng nét đứt (cạnh khuất, hình phụ...).
+  final bool dashed;
 
   double get right => x + width;
   double get bottom => y + height;
@@ -63,6 +67,7 @@ class MathStampElement extends CanvasElement {
     double? strokeWidth,
     bool? showLabels,
     bool? showConstruction,
+    bool? dashed,
   }) =>
       MathStampElement(
         stampId: stampId,
@@ -74,5 +79,6 @@ class MathStampElement extends CanvasElement {
         strokeWidth: strokeWidth ?? this.strokeWidth,
         showLabels: showLabels ?? this.showLabels,
         showConstruction: showConstruction ?? this.showConstruction,
+        dashed: dashed ?? this.dashed,
       );
 }

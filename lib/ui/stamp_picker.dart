@@ -5,13 +5,19 @@ import '../canvas/stamp_renderer.dart';
 import '../geometry/math_stamps/catalog.dart';
 import '../storage/file_actions.dart';
 
-/// Mở Thư viện hình học; chọn một mẫu → chèn vào trang đang chọn.
+/// Mở Thư viện hình học. Chọn hình cơ bản → kéo vẽ trực tiếp trên trang;
+/// chọn mẫu khác → chèn vào giữa phần trang đang nhìn.
 Future<void> openStampLibrary(BuildContext context, FileActions files) async {
   final def = await showDialog<StampDef>(
     context: context,
     builder: (context) => const StampPickerDialog(),
   );
-  if (def != null) files.insertStamp(def);
+  if (def == null) return;
+  if (def.drawable) {
+    files.controller.startShapeDraw(def);
+  } else {
+    files.insertStamp(def);
+  }
 }
 
 /// Hộp thoại chọn mẫu: ô tìm kiếm + 5 tab nhóm; trong mỗi tab, hàng
@@ -157,6 +163,19 @@ class _GroupView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final defs = StampCatalog.inGroup(group);
+    if (group == StampGroup.basic) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        children: [
+          _Section(
+            title: 'Chọn hình rồi kéo trên trang để vẽ · Shift: tỉ lệ chuẩn '
+                '· Bấm 1 cái: cỡ mặc định',
+            defs: defs,
+            onPick: onPick,
+          ),
+        ],
+      );
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       children: [

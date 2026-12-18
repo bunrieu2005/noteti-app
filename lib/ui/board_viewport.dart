@@ -7,6 +7,8 @@ import '../canvas/drawing_canvas.dart';
 import '../canvas/drawing_controller.dart';
 import '../canvas/page_scroller.dart';
 import '../canvas/text_editor_overlay.dart';
+import '../geometry/math_stamps/catalog.dart';
+import '../models/shape.dart';
 import '../storage/file_actions.dart';
 import '../storage/png_exporter.dart';
 import 'selection_toolbar.dart';
@@ -39,6 +41,11 @@ class BoardViewport extends StatelessWidget {
   final NotetiThemeData theme;
 
   void _setTool(DrawingTool t) => controller.tool = t;
+
+  void _drawBasic(String id) {
+    final def = StampCatalog.byId(id);
+    if (def != null) controller.startShapeDraw(def);
+  }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event.logicalKey != LogicalKeyboardKey.space) {
@@ -115,14 +122,15 @@ class BoardViewport extends StatelessWidget {
                       _setTool(DrawingTool.pen),
                   const SingleActivator(LogicalKeyboardKey.keyE): () =>
                       _setTool(DrawingTool.eraser),
+                  // R / O: kéo vẽ hình chữ nhật / elip (Shift: vuông / tròn).
                   const SingleActivator(LogicalKeyboardKey.keyR): () =>
-                      _setTool(DrawingTool.rectangle),
+                      _drawBasic('basic-rectangle'),
                   const SingleActivator(LogicalKeyboardKey.keyO): () =>
-                      _setTool(DrawingTool.ellipse),
+                      _drawBasic('basic-ellipse'),
                   const SingleActivator(LogicalKeyboardKey.keyL): () =>
                       _setTool(DrawingTool.line),
                   const SingleActivator(LogicalKeyboardKey.keyA): () =>
-                      _setTool(DrawingTool.arrow),
+                      controller.useLine(LineStyle.arrow),
                   const SingleActivator(LogicalKeyboardKey.keyT): () =>
                       _setTool(DrawingTool.text),
                   const SingleActivator(LogicalKeyboardKey.keyK): () =>

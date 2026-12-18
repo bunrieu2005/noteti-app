@@ -57,8 +57,8 @@ abstract final class StampRenderer {
   /// cỡ trung gian; vượt thì bỏ hết, dựng lại khi cần).
   static const int _maxCached = 96;
 
-  static final Map<(String, double, double), _StampGeometry> _geometry =
-      <(String, double, double), _StampGeometry>{};
+  static final Map<(String, double, double, bool), _StampGeometry> _geometry =
+      <(String, double, double, bool), _StampGeometry>{};
   static final Map<String, _LabelDesign> _labelDesigns =
       <String, _LabelDesign>{};
   static final Map<(String, double, int), List<TextPainter>> _labels =
@@ -86,6 +86,7 @@ abstract final class StampRenderer {
       strokeWidth: e.strokeWidth,
       labels: e.showLabels,
       construction: e.showConstruction,
+      dashed: e.dashed,
     );
   }
 
@@ -103,6 +104,7 @@ abstract final class StampRenderer {
     bool labels = true,
     bool construction = true,
     bool keepAspect = false,
+    bool dashed = false,
   }) {
     final f = def.figure;
     var box = dst;
@@ -113,8 +115,8 @@ abstract final class StampRenderer {
     }
     final m = _Mapping(box.width / f.width, box.height / f.height);
     if (!(m.k > 0) || !m.sx.isFinite || !m.sy.isFinite) return;
-    final g = _cached(
-        _geometry, (def.id, _q(box.width), _q(box.height)), () => _build(f, m));
+    final g = _cached(_geometry, (def.id, _q(box.width), _q(box.height), dashed),
+        () => _build(f, m, dashed: dashed));
 
     canvas
       ..save()
@@ -172,14 +174,22 @@ abstract final class StampRenderer {
 
   // ------------------------------------------------------------- Dựng
 
-  static _StampGeometry _build(StampFigure f, _Mapping m) {
+  /// [dashed]: nét chính liền của hình đổi thành nét đứt (cả hình vẽ
+  /// "khuất").
+  static _StampGeometry _build(StampFigure f, _Mapping m,
+      {bool dashed = false}) {
     final strokes = <(StampLayer, StrokeKind), Path>{};
     for (final p in f.paths) {
       final path = _pathOf(p, m);
-      final target = strokes[(p.layer, p.kind)] ??= Path();
+      final kind = dashed &&
+              p.layer == StampLayer.main &&
+              p.kind == StrokeKind.solid
+          ? StrokeKind.dashed
+          : p.kind;
+      final target = strokes[(p.layer, kind)] ??= Path();
       // Nét đứt cắt gạch SAU khi ánh xạ → gạch dài đều theo mọi hướng.
       target.addPath(
-          p.kind == StrokeKind.dashed ? _dashed(path, m.k) : path, Offset.zero);
+          kind == StrokeKind.dashed ? _dashed(path, m.k) : path, Offset.zero);
     }
     final fills = <StampLayer, Path>{};
     for (final fl in f.fills) {

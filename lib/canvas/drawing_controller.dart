@@ -46,22 +46,17 @@ enum DrawingTool {
   hand,
   pen,
   eraser,
-  rectangle,
-  ellipse,
+
+  /// Đường: thẳng / nét đứt / mũi tên… theo [DrawingController.lineStyle].
   line,
-  arrow,
+
+  /// Kéo vẽ hình cơ bản đang chọn trong Thư viện hình học
+  /// ([DrawingController.drawStamp]).
+  shape,
   text,
 
   /// Khối code (C / C++ / Python): bấm chỗ trống → gõ code mới.
-  code;
-
-  ShapeKind? get shapeKind => switch (this) {
-        DrawingTool.rectangle => ShapeKind.rectangle,
-        DrawingTool.ellipse => ShapeKind.ellipse,
-        DrawingTool.line => ShapeKind.line,
-        DrawingTool.arrow => ShapeKind.arrow,
-        _ => null,
-      };
+  code,
 }
 
 /// Phiên gõ chữ đang mở.
@@ -215,6 +210,11 @@ class ActiveLayer extends ChangeNotifier {
   Offset? get eraserPosition => _eraserPosition;
   ShapeElement? get draft => _draft;
 
+  MathStampElement? _stampDraft;
+
+  /// Hình cơ bản đang kéo vẽ (xem trước).
+  MathStampElement? get stampDraft => _stampDraft;
+
   /// Hình đã nắn đang xem trước (thay cho nét tay khi đang giữ yên).
   ShapeElement? get snapPreview => _snapPreview;
 
@@ -248,6 +248,7 @@ class ActiveLayer extends ChangeNotifier {
       _points.isEmpty &&
       _draft == null &&
       _snapPreview == null &&
+      _stampDraft == null &&
       _eraserPosition == null &&
       _selection == null;
 
@@ -311,6 +312,12 @@ class ActiveLayer extends ChangeNotifier {
   void setDraft(ShapeElement? draft) {
     if (draft == null && _draft == null) return;
     _draft = draft;
+    notifyListeners();
+  }
+
+  void setStampDraft(MathStampElement? draft) {
+    if (draft == null && _stampDraft == null) return;
+    _stampDraft = draft;
     notifyListeners();
   }
 
@@ -473,18 +480,59 @@ class DrawingController extends ChangeNotifier {
   }
 
   /// Chọn màu: nếu đang ở công cụ không dùng màu (hand/eraser) thì về bút.
+  /// Đang chọn mẫu hình (hình cơ bản...) → đổi màu luôn hình đó (1 bước
+  /// Undo).
   set color(int value) {
     _color = value;
-    if (_tool == DrawingTool.hand || _tool == DrawingTool.eraser) {
+    if (selectedElement is MathStampElement) {
+      _updateSelected((e) => e is MathStampElement && e.color != value
+          ? e.copyWith(color: value)
+          : e);
+    } else if (_tool == DrawingTool.hand || _tool == DrawingTool.eraser) {
       _tool = DrawingTool.pen;
     }
     notifyListeners();
   }
 
+  /// Độ dày nét. Đang chọn mẫu hình → đổi luôn độ dày nét của hình; kéo
+  /// thanh trượt liên tục chỉ tính 1 bước Undo.
   set width(double value) {
     _width = value.clamp(minWidth, maxWidth);
+    final i = selectedIndex;
+    final e = i == null ? null : _elements[i];
+    if (i != null && e is MathStampElement && !_busy) {
+      final w = _width.clamp(1.0, 12.0).toDouble();
+      if (e.strokeWidth != w) {
+        final next = e.copyWith(strokeWidth: w);
+        final last = _undoStack.isEmpty ? null : _undoStack.last;
+        if (last is UpdateElementCommand &&
+            last.index == i &&
+            identical(last.after, e) &&
+            last.before is MathStampElement &&
+            _onlyWidthDiffers(last.before as MathStampElement, e)) {
+          // Gộp với lần đổi độ dày ngay trước.
+          _elements[i] = next;
+          _undoStack.last = UpdateElementCommand(i, last.before, next);
+          _changed();
+        } else {
+          _execute(UpdateElementCommand(i, e, next));
+        }
+        _syncSelection();
+      }
+    }
     notifyListeners();
   }
+
+  static bool _onlyWidthDiffers(MathStampElement a, MathStampElement b) =>
+      a.stampId == b.stampId &&
+      a.x == b.x &&
+      a.y == b.y &&
+      a.width == b.width &&
+      a.height == b.height &&
+      a.color == b.color &&
+      a.showLabels == b.showLabels &&
+      a.showConstruction == b.showConstruction &&
+      a.dashed == b.dashed;
 
   set smartShape(bool value) {
     if (_smartShape == value) return;
@@ -530,6 +578,7 @@ class DrawingController extends ChangeNotifier {
   bool get _busy =>
       active.points.isNotEmpty ||
       _shapeStart != null ||
+      _stampStart != null ||
       _erasing ||
       _resizeIndex != null ||
       _dragIndex != null ||
@@ -610,11 +659,40 @@ class DrawingController extends ChangeNotifier {
 
   Offset? _shapeStart;
   ShapeKind? _shapeKind;
+  bool _shapeDashed = false;
+  bool _shapeStartArrow = false;
 
-  void beginShape(ShapeKind kind, Offset start) {
+  LineStyle _lineStyle = LineStyle.line;
+
+  /// Kiểu nét của công cụ Đường (giữ nguyên khi vẽ liên tiếp nhiều nét).
+  LineStyle get lineStyle => _lineStyle;
+
+  set lineStyle(LineStyle value) {
+    if (_lineStyle == value) return;
+    _lineStyle = value;
+    notifyListeners();
+  }
+
+  /// Chọn công cụ Đường với kiểu [style].
+  void useLine(LineStyle style) {
+    lineStyle = style;
+    tool = DrawingTool.line;
+  }
+
+  /// Bắt đầu kéo đường / hình từ [start]. Không truyền [dashed] /
+  /// [startArrow] → theo [lineStyle] khi [kind] là đường / mũi tên.
+  void beginShape(ShapeKind kind, Offset start,
+      {bool? dashed, bool? startArrow}) {
+    final line = kind == ShapeKind.line || kind == ShapeKind.arrow;
     _shapeKind = kind;
     _shapeStart = start;
+    _shapeDashed = dashed ?? (line && _lineStyle.isDashed);
+    _shapeStartArrow =
+        kind == ShapeKind.arrow && (startArrow ?? _lineStyle.startArrow);
   }
+
+  /// Bắt đầu kéo vẽ bằng công cụ Đường theo [lineStyle].
+  void beginLine(Offset start) => beginShape(_lineStyle.kind, start);
 
   void updateShape(Offset end, {bool constrain = false}) {
     final start = _shapeStart;
@@ -632,6 +710,8 @@ class DrawingController extends ChangeNotifier {
       y2: y2,
       color: _color,
       width: _width,
+      dashed: _shapeDashed,
+      startArrow: _shapeStartArrow,
     ));
   }
 
@@ -659,6 +739,97 @@ class DrawingController extends ChangeNotifier {
     _shapeKind = null;
     active.setDraft(null);
   }
+
+  // ------------------------------------------------------ Hình cơ bản
+
+  /// Cạnh dài của hình cơ bản khi chỉ bấm 1 cái (không kéo).
+  static const double defaultShapeSize = 150;
+
+  StampDef? _drawStamp;
+  Offset? _stampStart;
+
+  /// Hình cơ bản đang được kéo vẽ (công cụ [DrawingTool.shape]).
+  StampDef? get drawStamp => _drawStamp;
+
+  /// Chọn hình cơ bản [def] (bảng Hình học) → chuyển sang chế độ kéo vẽ
+  /// trực tiếp trên trang. Mẫu không kéo vẽ được → bỏ qua.
+  void startShapeDraw(StampDef def) {
+    if (!def.drawable) return;
+    if (isEditingText) commitTextEdit();
+    overview = false;
+    _drawStamp = def;
+    if (_tool == DrawingTool.shape) {
+      _setSelected(null);
+      notifyListeners();
+    } else {
+      tool = DrawingTool.shape;
+    }
+  }
+
+  void beginStampDraw(Offset start) {
+    if (_drawStamp == null) return;
+    _stampStart = start;
+  }
+
+  /// Kéo tới [end]; [constrain] (Shift) → ép tỉ lệ chuẩn của hình.
+  void updateStampDraw(Offset end, {bool constrain = false}) {
+    final def = _drawStamp;
+    final start = _stampStart;
+    if (def == null || start == null) return;
+    final b = dragBox(start.dx, start.dy, end.dx, end.dy,
+        aspect: def.dragAspect(shift: constrain));
+    active.setStampDraft(_newStamp(def, b.x, b.y, b.width, b.height));
+  }
+
+  /// Thả chuột: thêm hình (1 bước Undo) và chọn luôn để chỉnh tay nắm;
+  /// vẫn ở chế độ vẽ hình để vẽ tiếp. Chỉ bấm (không kéo) → hình cỡ mặc
+  /// định đặt tâm tại chỗ bấm.
+  void endStampDraw(Offset end, {bool constrain = false}) {
+    final def = _drawStamp;
+    final start = _stampStart;
+    var draft = active.stampDraft;
+    _stampStart = null;
+    active.setStampDraft(null);
+    if (def == null || start == null) return;
+    final minDrag = 4 / camera.scale;
+    if (draft == null || (draft.width < minDrag && draft.height < minDrag)) {
+      final a = def.dragAspect(shift: constrain) ?? def.figure.aspect;
+      final w = a >= 1 ? defaultShapeSize : defaultShapeSize * a;
+      final h = w / a;
+      draft = _newStamp(def, end.dx - w / 2, end.dy - h / 2, w, h);
+    } else if (draft.width < MathStampElement.minSide ||
+        draft.height < MathStampElement.minSide) {
+      // Kéo quá dẹt / quá nhỏ → nới tới cạnh tối thiểu (hình không bị bẹp).
+      draft = draft.copyWith(
+        width: math.max(draft.width, MathStampElement.minSide),
+        height: math.max(draft.height, MathStampElement.minSide),
+      );
+    }
+    final added = draft;
+    _execute(AddElementCommand(added));
+    // Hình chữ nhật vẽ qua các vạch dọc có sẵn → gộp thành Array.
+    if (_smartShape) _tryMergeArray(_elements.length - 1);
+    final i = _elements.indexWhere((e) => identical(e, added));
+    _setSelected(i < 0 ? null : i);
+    notifyListeners();
+  }
+
+  void cancelStampDraw() {
+    _stampStart = null;
+    active.setStampDraft(null);
+  }
+
+  MathStampElement _newStamp(
+          StampDef def, double x, double y, double w, double h) =>
+      MathStampElement(
+        stampId: def.id,
+        x: x,
+        y: y,
+        width: w,
+        height: h,
+        color: _color,
+        strokeWidth: _width.clamp(1.0, 12.0).toDouble(),
+      );
 
   // --------------------------------------------------------------- Array
 
@@ -1754,6 +1925,10 @@ class DrawingController extends ChangeNotifier {
   /// Bật / tắt nhãn (tên đỉnh, độ dài...) của mẫu đang chọn — 1 bước Undo.
   void toggleSelectedStampLabels() => _updateSelected(
       (e) => e is MathStampElement ? e.copyWith(showLabels: !e.showLabels) : e);
+
+  /// Đổi nét liền ⇄ nét đứt cho mẫu đang chọn — 1 bước Undo.
+  void toggleSelectedStampDashed() => _updateSelected(
+      (e) => e is MathStampElement ? e.copyWith(dashed: !e.dashed) : e);
 
   /// Bật / tắt đường phụ của mẫu đang chọn — 1 bước Undo.
   void toggleSelectedStampConstruction() =>

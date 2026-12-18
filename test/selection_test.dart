@@ -48,7 +48,7 @@ void main() {
       expect(c.selectedIndex, 0);
       c.tool = DrawingTool.select;
       expect(c.selectedIndex, 0);
-      c.tool = DrawingTool.rectangle;
+      c.tool = DrawingTool.line;
       expect(c.selectedIndex, isNull);
       c.dispose();
     });

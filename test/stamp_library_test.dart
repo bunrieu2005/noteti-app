@@ -22,7 +22,7 @@ bool _toggleOn(WidgetTester tester, String label) {
 }
 
 void main() {
-  testWidgets('Phím M mở thư viện: 5 tab, hàng Cơ bản đứng đầu',
+  testWidgets('Phím M mở thư viện: tab đầu Hình cơ bản; tab khác Cơ bản trước',
       (tester) async {
     await tester.pumpWidget(_minimal);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
@@ -32,13 +32,23 @@ void main() {
     for (final g in StampGroup.values) {
       expect(find.text(g.title), findsOneWidget);
     }
-    // Tab đầu: Cơ bản phía trên Chi tiết.
+    expect(StampGroup.values.first, StampGroup.basic);
+    // Tab đầu: Hình cơ bản (kéo vẽ trực tiếp).
+    expect(find.text('Hình vuông'), findsOneWidget);
+    expect(find.text('Lục giác đều'), findsOneWidget);
+    expect(find.textContaining('kéo trên trang để vẽ'), findsOneWidget);
+
+    // Tab Chóp: Cơ bản phía trên Chi tiết.
+    await tester.tap(find.text(StampGroup.values[1].title));
+    await tester.pumpAndSettle();
     final basic = tester.getTopLeft(find.text('Cơ bản'));
     final detail = tester.getTopLeft(find.text('Chi tiết (chuẩn đề thi)'));
     expect(basic.dy, lessThan(detail.dy));
     expect(find.text('Chóp tam giác trơn S.ABC'), findsOneWidget);
 
-    // Sang tab Khối tròn xoay.
+    // Sang tab Khối tròn xoay (thanh tab cuộn ngang).
+    await tester.ensureVisible(find.text(StampGroup.revolution.title));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(StampGroup.revolution.title));
     await tester.pumpAndSettle();
     expect(find.text('Hình nón trơn'), findsOneWidget);
@@ -65,16 +75,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(_dialog, findsNothing);
 
-    // Hình vừa chèn được chọn → thanh nổi có 2 công tắc, cùng bật.
+    // Hình vừa chèn được chọn → thanh nổi: Nét đứt (tắt), Nhãn (bật);
+    // hình trơn không có lớp đường phụ → ẩn công tắc Đường phụ.
     expect(find.text('Nhãn'), findsOneWidget);
-    expect(find.text('Đường phụ'), findsOneWidget);
+    expect(find.text('Đường phụ'), findsNothing);
     expect(_toggleOn(tester, 'Nhãn'), isTrue);
-    expect(_toggleOn(tester, 'Đường phụ'), isTrue);
+    expect(_toggleOn(tester, 'Nét đứt'), isFalse);
 
     await tester.tap(find.text('Nhãn'));
     await tester.pump();
     expect(_toggleOn(tester, 'Nhãn'), isFalse);
-    expect(_toggleOn(tester, 'Đường phụ'), isTrue);
+    expect(_toggleOn(tester, 'Nét đứt'), isFalse);
 
     // Ctrl+Z: nhãn bật lại (thanh nổi ẩn vì Undo bỏ chọn — chọn lại).
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -106,6 +117,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(_dialog, findsOneWidget);
 
+    await tester.tap(find.text(StampGroup.values[1].title));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Tứ diện thường (trơn)'));
     await tester.pumpAndSettle();
     expect(_dialog, findsNothing);

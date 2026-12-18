@@ -5,6 +5,7 @@ import '../canvas/drawing_controller.dart';
 import '../storage/file_actions.dart';
 import '../storage/png_exporter.dart';
 import 'app_settings.dart';
+import 'line_style_popover.dart';
 import 'pen_options.dart';
 import 'programming_panel.dart';
 import 'stamp_picker.dart';
@@ -66,23 +67,10 @@ class Toolbar extends StatelessWidget {
                 children: [
                   _FileMenu(files: files),
                   const _Separator(),
-                  tool(DrawingTool.select),
-                  tool(DrawingTool.hand),
+                  // Vẽ & viết.
                   tool(DrawingTool.pen),
                   tool(DrawingTool.eraser),
-                  const _Separator(),
-                  tool(DrawingTool.rectangle),
-                  tool(DrawingTool.ellipse),
-                  tool(DrawingTool.line),
-                  tool(DrawingTool.arrow),
                   tool(DrawingTool.text),
-                  _ToolButton(
-                    icon: const Icon(Icons.category_outlined),
-                    tooltip: 'Thư viện hình học (M) — chóp, lăng trụ, khối '
-                        'tròn xoay, tọa độ, conic…',
-                    selected: false,
-                    onPressed: () => openStampLibrary(context, files),
-                  ),
                   // Khối lập trình: Code + Mô phỏng + … (bảng nổi bên dưới).
                   Builder(
                     builder: (context) => _ToolButton(
@@ -97,6 +85,38 @@ class Toolbar extends StatelessWidget {
                       ),
                     ),
                   ),
+                  const _Separator(),
+                  // Đường (menu kiểu nét) & Hình học.
+                  Builder(
+                    builder: (context) => _ToolButton(
+                      icon: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          ToolSpec.of(DrawingTool.line)
+                              .icon(lineStyle: c.lineStyle),
+                          const Positioned(
+                              right: -4, bottom: -4, child: CornerTriangle()),
+                        ],
+                      ),
+                      tooltip: 'Đường — ${c.lineStyle.label} (L) · bấm để '
+                          'đổi kiểu · Shift: bắt góc 15°',
+                      selected: c.tool == DrawingTool.line,
+                      onPressed: () {
+                        c.tool = DrawingTool.line;
+                        openLineStylePopover(context, c);
+                      },
+                    ),
+                  ),
+                  _ToolButton(
+                    icon: ToolSpec.of(DrawingTool.shape).icon(),
+                    tooltip: ToolSpec.of(DrawingTool.shape).tooltip,
+                    selected: c.tool == DrawingTool.shape,
+                    onPressed: () => openStampLibrary(context, files),
+                  ),
+                  const _Separator(),
+                  // Điều hướng.
+                  tool(DrawingTool.select),
+                  tool(DrawingTool.hand),
                   const _Separator(),
                   _ToolButton(
                     icon: const Icon(Icons.auto_fix_high),

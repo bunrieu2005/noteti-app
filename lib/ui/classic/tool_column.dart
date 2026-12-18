@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../canvas/drawing_controller.dart';
 import '../../storage/file_actions.dart';
+import '../line_style_popover.dart';
 import '../programming_panel.dart';
 import '../theme/noteti_theme.dart';
 import '../tool_specs.dart';
@@ -10,6 +11,11 @@ import 'retro_box.dart';
 
 /// Cột công cụ dọc bên trái: mỗi công cụ là một ô có viền, icon ở trên,
 /// nhãn ngắn ở dưới. Công cụ đang chọn tô nền màu nhấn.
+///
+/// 3 nhóm: [Bút, Tẩy, Chữ, Lập trình] — [Đường, Hình học] — [Chọn, Kéo].
+/// - "Đường": menu nổi chọn kiểu (thẳng, nét đứt, mũi tên…); icon đổi
+///   theo kiểu đang chọn.
+/// - "Hình học": thư viện — hình cơ bản kéo vẽ trực tiếp, mẫu chi tiết.
 class ToolColumn extends StatelessWidget {
   const ToolColumn({
     super.key,
@@ -21,21 +27,9 @@ class ToolColumn extends StatelessWidget {
   static const double cellWidth = 64;
   static const double cellHeight = 48;
 
-  /// Nhóm công cụ: vẽ · hình · điều hướng.
-  static const List<List<DrawingTool>> _groups = <List<DrawingTool>>[
-    [DrawingTool.pen, DrawingTool.eraser, DrawingTool.text],
-    [
-      DrawingTool.rectangle,
-      DrawingTool.ellipse,
-      DrawingTool.line,
-      DrawingTool.arrow,
-    ],
-    [DrawingTool.select, DrawingTool.hand],
-  ];
-
   final DrawingController controller;
 
-  /// Mở Thư viện hình học (ô "Hình học" dưới nhóm hình).
+  /// Mở Thư viện hình học (ô "Hình học").
   final VoidCallback onStampLibrary;
 
   /// Cho bảng Khối lập trình (chèn mô phỏng...).
@@ -44,6 +38,8 @@ class ToolColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = NotetiThemeData.of(context);
+    Widget gap(Widget child) =>
+        Padding(padding: const EdgeInsets.only(bottom: 4), child: child);
     return Container(
       decoration: BoxDecoration(
         color: t.frame,
@@ -56,45 +52,27 @@ class ToolColumn extends StatelessWidget {
           builder: (context, _) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (var g = 0; g < _groups.length; g++) ...[
-                if (g > 0) _GroupDivider(color: t.border),
-                for (final tool in _groups[g])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: _cell(tool),
-                  ),
-                // Thư viện hình học nằm cuối nhóm hình.
-                if (g == 1)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: RetroButton(
-                      width: cellWidth,
-                      height: cellHeight,
-                      tooltip: 'Thư viện hình học (M)',
-                      onPressed: onStampLibrary,
-                      child: const Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.category_outlined, size: 20),
-                          SizedBox(height: 3),
-                          Text('Hình học',
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.fade),
-                        ],
-                      ),
-                    ),
-                  ),
-                // Khối lập trình (Code + Mô phỏng + …) cuối nhóm vẽ.
-                if (g == 0)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: _ProgrammingCell(
-                      controller: controller,
-                      files: files,
-                    ),
-                  ),
-              ],
+              // Vẽ & viết.
+              gap(_cell(DrawingTool.pen)),
+              gap(_cell(DrawingTool.eraser)),
+              gap(_cell(DrawingTool.text)),
+              gap(_ProgrammingCell(controller: controller, files: files)),
+              _GroupDivider(color: t.border),
+              // Đường & hình.
+              gap(_LineCell(controller: controller)),
+              gap(_ToolCell(
+                spec: ToolSpec.of(DrawingTool.shape),
+                selected: controller.tool == DrawingTool.shape,
+                tooltip: controller.drawStamp != null &&
+                        controller.tool == DrawingTool.shape
+                    ? 'Hình học (M) — đang vẽ: ${controller.drawStamp!.name}'
+                    : ToolSpec.of(DrawingTool.shape).tooltip,
+                onPressed: onStampLibrary,
+              )),
+              _GroupDivider(color: t.border),
+              // Điều hướng.
+              gap(_cell(DrawingTool.select)),
+              gap(_cell(DrawingTool.hand)),
             ],
           ),
         ),
@@ -102,27 +80,92 @@ class ToolColumn extends StatelessWidget {
     );
   }
 
-  Widget _cell(DrawingTool tool) {
-    final spec = ToolSpec.of(tool);
+  Widget _cell(DrawingTool tool) => _ToolCell(
+        spec: ToolSpec.of(tool),
+        selected: controller.tool == tool,
+        onPressed: () => controller.tool = tool,
+      );
+}
+
+/// Ô công cụ: icon trên, nhãn dưới; [corner] = tam giác nhỏ góc dưới-phải
+/// (nút có menu).
+class _ToolCell extends StatelessWidget {
+  const _ToolCell({
+    required this.spec,
+    required this.selected,
+    required this.onPressed,
+    this.icon,
+    this.tooltip,
+    this.corner = false,
+  });
+
+  final ToolSpec spec;
+  final bool selected;
+  final VoidCallback onPressed;
+  final Widget? icon;
+  final String? tooltip;
+  final bool corner;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        icon ?? spec.icon(size: 20),
+        const SizedBox(height: 3),
+        Text(
+          spec.label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.fade,
+        ),
+      ],
+    );
     return RetroButton(
-      width: cellWidth,
-      height: cellHeight,
-      tooltip: spec.tooltip,
-      selected: controller.tool == tool,
-      onPressed: () => controller.tool = tool,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          spec.icon(size: 20),
-          const SizedBox(height: 3),
-          Text(
-            spec.label,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.fade,
-          ),
-        ],
-      ),
+      width: ToolColumn.cellWidth,
+      height: ToolColumn.cellHeight,
+      tooltip: tooltip ?? spec.tooltip,
+      selected: selected,
+      onPressed: onPressed,
+      child: corner
+          ? SizedBox(
+              width: ToolColumn.cellWidth,
+              height: ToolColumn.cellHeight,
+              child: Stack(
+                children: [
+                  Center(child: content),
+                  const Positioned(
+                      right: 4, bottom: 4, child: CornerTriangle()),
+                ],
+              ),
+            )
+          : content,
+    );
+  }
+}
+
+/// Ô "Đường": bấm → chọn công cụ Đường + mở menu kiểu nét bên phải. Icon
+/// theo kiểu đang chọn; vẽ liên tiếp không cần mở lại menu.
+class _LineCell extends StatelessWidget {
+  const _LineCell({required this.controller});
+
+  final DrawingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = controller.lineStyle;
+    final spec = ToolSpec.of(DrawingTool.line);
+    return _ToolCell(
+      spec: spec,
+      icon: spec.icon(size: 20, lineStyle: style),
+      corner: true,
+      tooltip: 'Đường — ${style.label} (L) · bấm để đổi kiểu: thẳng, nét '
+          'đứt, mũi tên (A)… · Shift: bắt góc 15°',
+      selected: controller.tool == DrawingTool.line,
+      onPressed: () {
+        controller.tool = DrawingTool.line;
+        openLineStylePopover(context, controller);
+      },
     );
   }
 }

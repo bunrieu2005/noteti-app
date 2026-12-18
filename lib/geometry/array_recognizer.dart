@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../models/array_element.dart';
 import '../models/element.dart';
+import '../models/math_stamp.dart';
 import '../models/shape.dart';
 import '../models/stroke.dart';
 import '../models/stroke_point.dart';
@@ -29,16 +30,27 @@ class ArrayMerge {
   final ArrayElement result;
 }
 
+/// Mẫu "Hình chữ nhật" / "Hình vuông" cơ bản (khung ôm sát hình) — làm
+/// khung Array được như hình chữ nhật vẽ tay.
+const Set<String> arrayFrameStamps = {'basic-rectangle', 'basic-square'};
+
 /// Khung (chưa nới theo độ dày) nếu [e] có thể làm khung Array:
-/// hình chữ nhật nằm ngang hoặc một Array có sẵn.
+/// hình chữ nhật nằm ngang (nét liền) hoặc một Array có sẵn.
 Bounds? arrayFrameOf(CanvasElement e) {
   if (e is ArrayElement) return Bounds(e.x, e.y, e.right, e.bottom);
+  final Bounds b;
   if (e is ShapeElement && e.kind == ShapeKind.rectangle) {
-    final b = Bounds.fromSegment(e.x1, e.y1, e.x2, e.y2);
-    final w = b.right - b.left;
-    final h = b.bottom - b.top;
-    if (h > 0 && w >= h * _minFrameAspect) return b;
+    b = Bounds.fromSegment(e.x1, e.y1, e.x2, e.y2);
+  } else if (e is MathStampElement &&
+      !e.dashed &&
+      arrayFrameStamps.contains(e.stampId)) {
+    b = Bounds(e.x, e.y, e.x + e.width, e.y + e.height);
+  } else {
+    return null;
   }
+  final w = b.right - b.left;
+  final h = b.bottom - b.top;
+  if (h > 0 && w >= h * _minFrameAspect) return b;
   return null;
 }
 
@@ -86,7 +98,7 @@ ArrayMerge? findArrayMerge(List<CanvasElement> elements, int newIndex) {
   }
 
   final frame = arrayFrameOf(added);
-  if (frame != null && added is ShapeElement) {
+  if (frame != null && added is! ArrayElement) {
     return _merge(elements, newIndex, frame);
   }
   return null;
@@ -117,7 +129,6 @@ ArrayMerge? _merge(List<CanvasElement> elements, int frameIndex, Bounds frame) {
     }
     result = f.copyWith(cellWidth: f.width / values.length, values: values);
   } else {
-    final s = f as ShapeElement;
     final count = xs.length + 1;
     result = ArrayElement(
       x: frame.left,
@@ -125,8 +136,14 @@ ArrayMerge? _merge(List<CanvasElement> elements, int frameIndex, Bounds frame) {
       cellWidth: (frame.right - frame.left) / count,
       height: frame.bottom - frame.top,
       values: List<String>.filled(count, ''),
-      color: s.color,
-      strokeWidth: s.width,
+      color: switch (f) {
+        MathStampElement(:final color) => color,
+        _ => (f as ShapeElement).color,
+      },
+      strokeWidth: switch (f) {
+        MathStampElement(:final strokeWidth) => strokeWidth,
+        _ => (f as ShapeElement).width,
+      },
     );
   }
   return ArrayMerge(indices: indices, anchor: frameIndex, result: result);
@@ -134,13 +151,14 @@ ArrayMerge? _merge(List<CanvasElement> elements, int frameIndex, Bounds frame) {
 
 /// Đoạn thẳng đại diện nếu [e] là đường thẳng (công cụ L) hoặc nét tay đủ thẳng.
 (double, double, double, double)? _straightSegment(CanvasElement e) {
-  if (e is ShapeElement && e.kind == ShapeKind.line) {
+  if (e is ShapeElement && e.kind == ShapeKind.line && !e.dashed) {
     return (e.x1, e.y1, e.x2, e.y2);
   }
   if (e is Stroke && e.points.length >= 2) {
     final a = e.points.first;
     final b = e.points.last;
-    final len = math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+    final len =
+        math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
     if (len == 0) return null;
     final tolerance = math.max(1.5, len * _straightToleranceRatio);
     if (simplifyRdp(e.points, tolerance).length != 2) return null;

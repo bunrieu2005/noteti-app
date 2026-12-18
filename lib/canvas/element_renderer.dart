@@ -232,25 +232,54 @@ abstract final class ElementRenderer {
     final paint = _outlinePaint(color, s.width);
     final a = Offset(s.x1, s.y1);
     final b = Offset(s.x2, s.y2);
-    switch (s.kind) {
-      case ShapeKind.rectangle:
-        canvas.drawRect(Rect.fromPoints(a, b), paint);
-      case ShapeKind.ellipse:
-        canvas.drawOval(Rect.fromPoints(a, b), paint);
-      case ShapeKind.line:
-        canvas.drawLine(a, b, paint);
-      case ShapeKind.arrow:
-        final h = arrowHead(s.x1, s.y1, s.x2, s.y2, s.width);
-        canvas
-          ..drawLine(a, b, paint)
-          ..drawPath(
-            Path()
-              ..moveTo(h.leftX, h.leftY)
-              ..lineTo(s.x2, s.y2)
-              ..lineTo(h.rightX, h.rightY),
-            paint,
-          );
+    final body = switch (s.kind) {
+      ShapeKind.rectangle => Path()..addRect(Rect.fromPoints(a, b)),
+      ShapeKind.ellipse => Path()..addOval(Rect.fromPoints(a, b)),
+      _ => Path()
+        ..moveTo(a.dx, a.dy)
+        ..lineTo(b.dx, b.dy),
+    };
+    if (s.dashed) {
+      // Gạch đầu bằng để khe hở rõ ràng ở mọi độ dày.
+      canvas.drawPath(
+          dashPath(body, dash: math.max(6, s.width * 3), gap: math.max(5, s.width * 2.2)),
+          Paint()
+            ..color = paint.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = s.width
+            ..strokeCap = StrokeCap.butt
+            ..isAntiAlias = true);
+    } else {
+      canvas.drawPath(body, paint);
     }
+    if (s.kind == ShapeKind.arrow) {
+      void head(double x1, double y1, double x2, double y2) {
+        final h = arrowHead(x1, y1, x2, y2, s.width);
+        canvas.drawPath(
+          Path()
+            ..moveTo(h.leftX, h.leftY)
+            ..lineTo(x2, y2)
+            ..lineTo(h.rightX, h.rightY),
+          paint,
+        );
+      }
+
+      head(s.x1, s.y1, s.x2, s.y2);
+      if (s.startArrow) head(s.x2, s.y2, s.x1, s.y1);
+    }
+  }
+
+  /// Cắt [source] thành các gạch dài [dash], cách nhau [gap].
+  static Path dashPath(Path source, {required double dash, required double gap}) {
+    final out = Path();
+    for (final metric in source.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += dash + gap) {
+        out.addPath(
+            metric.extractPath(d, math.min(d + dash, metric.length)),
+            Offset.zero);
+      }
+    }
+    return out;
   }
 
   /// Array: khung, vạch chia, giá trị căn giữa ô, chỉ số nhỏ bên dưới.

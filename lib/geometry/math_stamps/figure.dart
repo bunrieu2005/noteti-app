@@ -178,6 +178,17 @@ class StampFigure {
 
   double get aspect => width / height;
 
+  /// Có nhãn chữ (để bật/tắt "Nhãn") hay không.
+  bool get hasLabels => labels.isNotEmpty;
+
+  /// Có lớp đường phụ (đường cao, ký hiệu góc vuông, vạch bằng nhau…) hay
+  /// không.
+  bool get hasConstruction =>
+      paths.any((p) => p.layer == StampLayer.construction) ||
+      fills.any((f) => f.layer == StampLayer.construction) ||
+      dots.any((d) => d.layer == StampLayer.construction) ||
+      labels.any((l) => l.layer == StampLayer.construction);
+
   /// Tâm khung bao của phần nét vẽ (không tính lề).
   Vec get center {
     var minX = double.infinity, minY = double.infinity;

@@ -1,10 +1,13 @@
 import 'analytic.dart';
+import 'basic.dart';
 import 'figure.dart';
 import 'plane.dart';
 import 'solids.dart';
 
-/// 5 nhóm (tab) của thư viện hình học.
+/// Các nhóm (tab) của thư viện hình học — "Hình cơ bản" đứng đầu.
 enum StampGroup {
+  /// Hình phẳng trơn không nhãn: chọn xong kéo vẽ trực tiếp trên trang.
+  basic('Hình cơ bản'),
   pyramid('Chóp & Tứ diện'),
   prism('Lăng trụ & Hộp'),
   revolution('Khối tròn xoay'),
@@ -27,6 +30,8 @@ class StampDef {
     this._build, {
     this.basic = false,
     this.keywords = '',
+    this.lockAspect = false,
+    this.shiftAspect,
   });
 
   final String id;
@@ -38,6 +43,21 @@ class StampDef {
 
   /// Từ khóa tìm kiếm thêm (ký hiệu, tên gọi khác).
   final String keywords;
+
+  /// Kéo vẽ (nhóm Hình cơ bản): luôn giữ tỉ lệ thiết kế (hình vuông, tròn,
+  /// tam giác đều, đa giác đều).
+  final bool lockAspect;
+
+  /// Kéo vẽ + giữ Shift: ép về tỉ lệ rộng / cao này (null = tỉ lệ thiết kế),
+  /// vd chữ nhật → vuông, elip → tròn, tam giác cân → đều.
+  final double? shiftAspect;
+
+  /// Mẫu kéo vẽ trực tiếp trên trang (thay vì chèn giữa màn hình).
+  bool get drawable => group == StampGroup.basic;
+
+  /// Tỉ lệ rộng / cao khi kéo vẽ: null = tự do.
+  double? dragAspect({required bool shift}) =>
+      lockAspect ? figure.aspect : (shift ? shiftAspect ?? figure.aspect : null);
   final StampFigure Function() _build;
 
   static final Map<String, StampFigure> _figures = <String, StampFigure>{};
@@ -49,6 +69,47 @@ class StampDef {
 /// Danh mục mẫu hình + tìm kiếm.
 abstract final class StampCatalog {
   static const List<StampDef> all = <StampDef>[
+    // ----------------------------------------- Nhóm 0: Hình cơ bản
+    StampDef('basic-square', 'Hình vuông', StampGroup.basic, basicSquare,
+        basic: true, lockAspect: true),
+    StampDef(
+        'basic-rectangle', 'Hình chữ nhật', StampGroup.basic, basicRectangle,
+        basic: true, shiftAspect: 1),
+    StampDef('basic-circle', 'Hình tròn', StampGroup.basic, basicCircle,
+        basic: true, lockAspect: true, keywords: 'đường tròn'),
+    StampDef('basic-ellipse', 'Hình elip', StampGroup.basic, basicEllipse,
+        basic: true, shiftAspect: 1, keywords: 'ellipse bầu dục'),
+    StampDef('basic-triangle', 'Tam giác thường', StampGroup.basic,
+        basicTriangle,
+        basic: true),
+    StampDef('basic-triangle-right', 'Tam giác vuông', StampGroup.basic,
+        basicRightTriangle,
+        basic: true, shiftAspect: 1),
+    StampDef('basic-triangle-isosceles', 'Tam giác cân', StampGroup.basic,
+        basicIsoscelesTriangle,
+        basic: true, shiftAspect: 1.1547005383792515),
+    StampDef('basic-triangle-equilateral', 'Tam giác đều', StampGroup.basic,
+        basicEquilateralTriangle,
+        basic: true, lockAspect: true),
+    StampDef('basic-trapezoid', 'Hình thang thường', StampGroup.basic,
+        basicTrapezoid,
+        basic: true),
+    StampDef('basic-trapezoid-isosceles', 'Hình thang cân', StampGroup.basic,
+        basicIsoscelesTrapezoid,
+        basic: true),
+    StampDef('basic-trapezoid-right', 'Hình thang vuông', StampGroup.basic,
+        basicRightTrapezoid,
+        basic: true),
+    StampDef('basic-parallelogram', 'Hình bình hành', StampGroup.basic,
+        basicParallelogram,
+        basic: true),
+    StampDef('basic-rhombus', 'Hình thoi', StampGroup.basic, basicRhombus,
+        basic: true),
+    StampDef('basic-pentagon', 'Ngũ giác đều', StampGroup.basic, basicPentagon,
+        basic: true, lockAspect: true),
+    StampDef('basic-hexagon', 'Lục giác đều', StampGroup.basic, basicHexagon,
+        basic: true, lockAspect: true),
+
     // ----------------------------------------- Nhóm 1: Chóp & Tứ diện
     StampDef('tetra', 'Tứ diện thường (trơn)', StampGroup.pyramid, tetraPlain,
         basic: true, keywords: 'ABCD khung'),

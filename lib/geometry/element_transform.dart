@@ -37,6 +37,8 @@ CanvasElement transformElement(
       y2: y(e.y2),
       color: e.color,
       width: e.width * scale,
+      dashed: e.dashed,
+      startArrow: e.startArrow,
     );
   }
   if (e is TextElement) {

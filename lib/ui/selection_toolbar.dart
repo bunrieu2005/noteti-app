@@ -28,7 +28,8 @@ part 'sim_toolbar.dart';
 /// - Chữ: [−] [cỡ] [+] | [Thường] [Viết tay] [Mono] | [→ Code] | [Xóa]
 /// - Code: [−] [cỡ] [+] | [C] [C++] [Python] | [Copy] | [→ Chữ] | [Xóa]
 /// - Ảnh: [−] [+] | [Đổi ảnh] | [Xoay 90°] | [Tỉ lệ gốc] | [Xóa]
-/// - Mẫu hình học: [−] [+] | [Nhãn] [Đường phụ] | [Xóa]
+/// - Mẫu hình học: [−] [+] [Tỉ lệ] | [Nét đứt] [Nhãn] [Đường phụ] | [Xóa]
+///   (Nhãn / Đường phụ chỉ hiện khi hình có lớp đó.)
 /// - Mô phỏng: xem sim_toolbar.dart.
 ///
 /// Ẩn khi đang kéo, đang gõ chữ, ở Tổng quan hoặc khi đối tượng đã cuộn
@@ -175,7 +176,11 @@ class SelectionToolbar extends StatelessWidget {
       ];
     }
     if (e is MathStampElement) {
-      final name = StampCatalog.byId(e.stampId)?.name ?? 'Mẫu hình';
+      final def = StampCatalog.byId(e.stampId);
+      final name = def?.name ?? 'Mẫu hình';
+      final fig = def?.figure;
+      final labels = fig?.hasLabels ?? true;
+      final construction = fig?.hasConstruction ?? true;
       return [
         _Button(
           icon: Icons.remove,
@@ -197,19 +202,26 @@ class SelectionToolbar extends StatelessWidget {
         ),
         const _Divider(),
         _Toggle(
-          label: 'Nhãn',
-          tooltip:
-              '$name\nHiện / ẩn tên đỉnh, độ dài và chữ (A, B, S, O, h, r…)',
-          value: e.showLabels,
-          onPressed: c.toggleSelectedStampLabels,
+          label: 'Nét đứt',
+          tooltip: '$name\nĐổi nét liền ↔ nét đứt (cạnh khuất)',
+          value: e.dashed,
+          onPressed: c.toggleSelectedStampDashed,
         ),
-        _Toggle(
-          label: 'Đường phụ',
-          tooltip: 'Hiện / ẩn đường cao, đường chéo, ký hiệu góc vuông, '
-              'bán kính, vạch bằng nhau, lưới',
-          value: e.showConstruction,
-          onPressed: c.toggleSelectedStampConstruction,
-        ),
+        if (labels)
+          _Toggle(
+            label: 'Nhãn',
+            tooltip: 'Hiện / ẩn tên đỉnh, độ dài và chữ (A, B, S, O, h, r…)',
+            value: e.showLabels,
+            onPressed: c.toggleSelectedStampLabels,
+          ),
+        if (construction)
+          _Toggle(
+            label: 'Đường phụ',
+            tooltip: 'Hiện / ẩn đường cao, đường chéo, ký hiệu góc vuông, '
+                'bán kính, vạch bằng nhau, lưới',
+            value: e.showConstruction,
+            onPressed: c.toggleSelectedStampConstruction,
+          ),
         const _Divider(),
         delete,
       ];

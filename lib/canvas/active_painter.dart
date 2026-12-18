@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import '../ui/board_theme.dart';
 import 'drawing_controller.dart';
 import 'element_renderer.dart';
+import 'stamp_renderer.dart';
 import 'page_layout.dart';
 
 /// Lớp động: nét đang vẽ (hoặc hình nắn xem trước), hình đang kéo và
@@ -70,6 +71,10 @@ class ActivePainter extends CustomPainter {
     final draft = active.draft;
     if (draft != null) {
       ElementRenderer.paintShape(canvas, draft, palette.ink(draft.color));
+    }
+    final stampDraft = active.stampDraft;
+    if (stampDraft != null) {
+      StampRenderer.paint(canvas, stampDraft, palette.ink(stampDraft.color));
     }
     canvas.restore();
 

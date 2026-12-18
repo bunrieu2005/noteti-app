@@ -264,6 +264,8 @@ Map<String, Object?> _encodeElementBody(CanvasElement e) {
       'y2': _r(e.y2),
       'color': e.color,
       'width': _r(e.width),
+      if (e.dashed) 'dashed': true,
+      if (e.startArrow) 'startArrow': true,
     };
   }
   if (e is TextElement) {
@@ -412,6 +414,7 @@ Map<String, Object?> _encodeElementBody(CanvasElement e) {
       'strokeWidth': _r(e.strokeWidth),
       'labels': e.showLabels,
       'construction': e.showConstruction,
+      if (e.dashed) 'dashed': true,
     };
   }
   if (e is ImageElement) {
@@ -468,6 +471,8 @@ CanvasElement _decodeElement(
         y2: _num(m, 'y2'),
         color: _int(m, 'color'),
         width: _positive(m, 'width'),
+        dashed: m['dashed'] == true,
+        startArrow: m['startArrow'] == true,
       );
     case 'text':
       return TextElement(
@@ -652,6 +657,7 @@ CanvasElement _decodeElement(
         strokeWidth: _positive(m, 'strokeWidth'),
         showLabels: m['labels'] != false,
         showConstruction: m['construction'] != false,
+        dashed: m['dashed'] == true,
       );
     default:
       throw FormatException('loại phần tử "$type" không hợp lệ');

@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../models/math_stamp.dart';
 import '../models/stroke_point.dart';
 import 'drawing_controller.dart';
 import 'hold_detector.dart';
@@ -13,6 +14,9 @@ enum _Action {
   draw,
   erase,
   shape,
+
+  /// Kéo vẽ hình cơ bản (công cụ [DrawingTool.shape]).
+  stampDraw,
   pan,
 
   /// Công cụ Chữ bấm vào chỗ trống: thả ra → tạo chữ / sửa ô Array.
@@ -97,7 +101,8 @@ class _InputRouterState extends State<InputRouter> {
         DrawingTool.eraser => _Action.erase,
         DrawingTool.text => _Action.textPress,
         DrawingTool.code => _Action.codePress,
-        _ => _Action.shape,
+        DrawingTool.line => _Action.shape,
+        DrawingTool.shape => _Action.stampDraw,
       };
 
   static bool get _spacePressed => HardwareKeyboard.instance.logicalKeysPressed
@@ -205,7 +210,11 @@ class _InputRouterState extends State<InputRouter> {
 
     if (action != _Action.pan) {
       final selected = _c.selectedIndex;
-      final handle = canSelect ? _c.selectionHandleAt(world) : null;
+      // Chế độ vẽ hình: hình vừa vẽ (đang chọn) vẫn kéo / đổi cỡ được.
+      final shapeHandles = action == _Action.stampDraw &&
+          _c.selectedElement is MathStampElement;
+      final handle =
+          canSelect || shapeHandles ? _c.selectionHandleAt(world) : null;
       if (selected != null && handle != null) {
         if (handle == SelectionHandle.body && _isDoubleTap(e)) {
           _lastTapTime = null;
@@ -259,8 +268,9 @@ class _InputRouterState extends State<InputRouter> {
       case _Action.erase:
         _c.beginErase(world);
       case _Action.shape:
-        final kind = _c.tool.shapeKind;
-        if (kind != null) _c.beginShape(kind, world);
+        _c.beginLine(world);
+      case _Action.stampDraw:
+        _c.beginStampDraw(world);
       case _Action.pan:
         _c.panning = true;
       case _Action.textPress:
@@ -282,6 +292,9 @@ class _InputRouterState extends State<InputRouter> {
         _c.eraseTo(_world(e));
       case _Action.shape:
         _c.updateShape(_world(e),
+            constrain: HardwareKeyboard.instance.isShiftPressed);
+      case _Action.stampDraw:
+        _c.updateStampDraw(_world(e),
             constrain: HardwareKeyboard.instance.isShiftPressed);
       case _Action.pan:
         _c.camera.panBy(e.localDelta);
@@ -311,6 +324,9 @@ class _InputRouterState extends State<InputRouter> {
         _c.endErase();
       case _Action.shape:
         _c.endShape();
+      case _Action.stampDraw:
+        _c.endStampDraw(world,
+            constrain: HardwareKeyboard.instance.isShiftPressed);
       case _Action.pan:
         _c
           ..panning = false
@@ -352,6 +368,8 @@ class _InputRouterState extends State<InputRouter> {
         _c.endErase();
       case _Action.shape:
         _c.cancelShape();
+      case _Action.stampDraw:
+        _c.cancelStampDraw();
       case _Action.pan:
         _c.panning = false;
       case _Action.resizeArray:
@@ -381,7 +399,9 @@ class _InputRouterState extends State<InputRouter> {
     final w = _world(e);
     final canSelect = tool == DrawingTool.select ||
         tool == DrawingTool.text ||
-        tool == DrawingTool.code;
+        tool == DrawingTool.code ||
+        // Chế độ vẽ hình: chỉ tay nắm của hình vừa vẽ.
+        (tool == DrawingTool.shape && _c.selectedElement is MathStampElement);
 
     var hover = SelectionHover.none;
     if (onActive && canSelect && _c.codeCopyButtonAt(w) != null) {
@@ -403,10 +423,11 @@ class _InputRouterState extends State<InputRouter> {
         SelectionHandle.body => _c.simPointerAt(w) != null
             ? SelectionHover.resizeEw
             : SelectionHover.move,
-        null =>
-          _c.selectableAt(w, includeStamps: tool == DrawingTool.select) != null
-              ? SelectionHover.move
-              : SelectionHover.none,
+        null => tool != DrawingTool.shape &&
+                _c.selectableAt(w, includeStamps: tool == DrawingTool.select) !=
+                    null
+            ? SelectionHover.move
+            : SelectionHover.none,
       };
     }
     _c.selectionHover = hover;

@@ -32,9 +32,12 @@ ArrowHead arrowHead(
   );
 }
 
+/// Bước bắt góc khi giữ Shift vẽ đường: 15° → 0°, 30°, 45°, 60°, 90°…
+const double lineSnapStep = math.pi / 12;
+
 /// Giữ Shift khi kéo hình:
 /// - chữ nhật / elip → hình vuông / hình tròn;
-/// - đường thẳng / mũi tên → bắt góc theo bội số 45°.
+/// - đường thẳng / mũi tên → bắt góc theo bội số [lineSnapStep] (15°).
 (double, double) constrainShapeEnd(
     ShapeKind kind, double x1, double y1, double x2, double y2) {
   final dx = x2 - x1;
@@ -46,7 +49,7 @@ ArrowHead arrowHead(
       return (x1 + side * (dx < 0 ? -1 : 1), y1 + side * (dy < 0 ? -1 : 1));
     case ShapeKind.line:
     case ShapeKind.arrow:
-      const step = math.pi / 4;
+      const step = lineSnapStep;
       final len = math.sqrt(dx * dx + dy * dy);
       final angle = (math.atan2(dy, dx) / step).roundToDouble() * step;
       return (x1 + len * math.cos(angle), y1 + len * math.sin(angle));
@@ -87,6 +90,7 @@ List<List<StrokePoint>> shapeOutlines(ShapeElement s,
       ];
     case ShapeKind.arrow:
       final h = arrowHead(s.x1, s.y1, s.x2, s.y2, s.width);
+      final t = arrowHead(s.x2, s.y2, s.x1, s.y1, s.width);
       return [
         [StrokePoint(s.x1, s.y1), StrokePoint(s.x2, s.y2)],
         [
@@ -94,6 +98,36 @@ List<List<StrokePoint>> shapeOutlines(ShapeElement s,
           StrokePoint(s.x2, s.y2),
           StrokePoint(h.rightX, h.rightY),
         ],
+        if (s.startArrow)
+          [
+            StrokePoint(t.leftX, t.leftY),
+            StrokePoint(s.x1, s.y1),
+            StrokePoint(t.rightX, t.rightY),
+          ],
       ];
   }
+}
+
+/// Khung kéo vẽ một hình cơ bản từ góc ([x1], [y1]) tới ([x2], [y2]).
+///
+/// [aspect] (rộng / cao) khác null → giữ đúng tỉ lệ đó, lấy theo chiều kéo
+/// xa hơn; khung luôn nằm về phía con trỏ so với điểm bắt đầu.
+({double x, double y, double width, double height}) dragBox(
+    double x1, double y1, double x2, double y2,
+    {double? aspect}) {
+  var w = (x2 - x1).abs();
+  var h = (y2 - y1).abs();
+  if (aspect != null && aspect > 0) {
+    if (w >= h * aspect) {
+      h = w / aspect;
+    } else {
+      w = h * aspect;
+    }
+  }
+  return (
+    x: x2 < x1 ? x1 - w : x1,
+    y: y2 < y1 ? y1 - h : y1,
+    width: w,
+    height: h,
+  );
 }

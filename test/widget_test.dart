@@ -41,6 +41,9 @@ RetroButton _retro(WidgetTester tester, String tooltip) =>
 const _minimal = NotetiApp(initialTheme: NotetiThemes.minimalLight);
 
 const _openOverview = 'Tổng quan: xem lưới mọi trang';
+
+/// Tooltip ô "Hình học" khi đang kéo vẽ một hình cơ bản.
+const _drawing = 'Hình học (M) — đang vẽ:';
 const _closeOverview = 'Đóng Tổng quan, quay lại viết (Esc)';
 
 final _thumbnails = find.byWidgetPredicate(
@@ -234,7 +237,8 @@ void main() {
       expect(find.descendant(of: toolbar, matching: find.text('C++')),
           findsOneWidget);
     });
-    testWidgets('Mảng: Tăng dần sắp giá trị đã gõ; Giảm dần khi trống → '
+    testWidgets(
+        'Mảng: Tăng dần sắp giá trị đã gõ; Giảm dần khi trống → '
         'số ngẫu nhiên giảm dần', (tester) async {
       await tester.pumpWidget(_minimal);
       final c =
@@ -435,8 +439,20 @@ void main() {
       for (final menu in ['File', 'Edit', 'View', 'Theme']) {
         expect(find.text(menu), findsOneWidget);
       }
-      for (final label in ['Bút', 'Tẩy', 'Chữ', 'Mũi tên', 'Kéo']) {
+      for (final label in [
+        'Bút',
+        'Tẩy',
+        'Chữ',
+        'Lập trình',
+        'Đường',
+        'Hình học',
+        'Kéo',
+      ]) {
         expect(find.text(label), findsOneWidget);
+      }
+      // Chữ nhật / Tròn / Mũi tên đã gộp vào Hình học & Đường.
+      for (final label in ['Chữ nhật', 'Tròn', 'Mũi tên']) {
+        expect(find.text(label), findsNothing);
       }
       expect(find.text('100%'), findsOneWidget);
       expect(find.textContaining('Giữ yên cuối nét'), findsOneWidget);
@@ -488,9 +504,8 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
       await tester.pump();
-      expect(_retro(tester, 'Hình chữ nhật (R) — Shift: hình vuông').selected,
-          isTrue);
-      expect(find.textContaining('Shift: hình vuông'), findsOneWidget);
+      expect(_retro(tester, '$_drawing Hình chữ nhật').selected, isTrue);
+      expect(find.textContaining('Hình chữ nhật: kéo từ góc'), findsOneWidget);
     });
 
     testWidgets('Bảng màu và độ dày đổi màu/nét hiện tại', (tester) async {
@@ -519,7 +534,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
       await tester.pump();
       expect(
-          _button(tester, Icons.crop_square)
+          _button(tester, Icons.category_outlined)
               .style
               ?.backgroundColor
               ?.resolve(<WidgetState>{}),
@@ -535,8 +550,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('noteti'), findsOneWidget);
       // Công cụ được giữ nguyên khi đổi theme.
-      expect(_retro(tester, 'Hình chữ nhật (R) — Shift: hình vuông').selected,
-          isTrue);
+      expect(_retro(tester, '$_drawing Hình chữ nhật').selected, isTrue);
     });
 
     testWidgets('Menu Edit → Hoàn tác, sau đó phím tắt vẫn chạy',
@@ -555,8 +569,7 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
       await tester.pump();
-      expect(_retro(tester, 'Hình tròn / elip (O) — Shift: hình tròn').selected,
-          isTrue);
+      expect(_retro(tester, '$_drawing Hình elip').selected, isTrue);
     });
   });
 

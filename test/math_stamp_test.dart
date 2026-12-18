@@ -120,6 +120,12 @@ void main() {
       expect(ids.toSet().length, ids.length);
       for (final g in StampGroup.values) {
         final defs = StampCatalog.inGroup(g);
+        if (g == StampGroup.basic) {
+          // "Hình cơ bản": toàn hình trơn kéo vẽ được.
+          expect(defs.length, 15);
+          expect(defs.every((d) => d.basic && d.drawable), isTrue);
+          continue;
+        }
         expect(defs.where((d) => d.basic), isNotEmpty, reason: g.name);
         expect(defs.where((d) => !d.basic), isNotEmpty, reason: g.name);
         // "Cơ bản" luôn xếp trước.
@@ -137,10 +143,16 @@ void main() {
         expect(f.height, greaterThan(40), reason: d.id);
         expect(f.paths, isNotEmpty, reason: d.id);
         for (final p in f.paths) {
+          // Hình cơ bản ôm sát khung (lề 0): vạch "bằng nhau" trên cạnh
+          // biên lòi ra ngoài một chút; nét chính vẫn phải nằm trọn.
+          final tol =
+              d.group == StampGroup.basic && p.layer == StampLayer.construction
+                  ? 8.0
+                  : 1.0;
           for (final v in p.flatten()) {
             expect(v.x.isFinite && v.y.isFinite, isTrue, reason: d.id);
-            expect(v.x, inInclusiveRange(-1, f.width + 1), reason: d.id);
-            expect(v.y, inInclusiveRange(-1, f.height + 1), reason: d.id);
+            expect(v.x, inInclusiveRange(-tol, f.width + tol), reason: d.id);
+            expect(v.y, inInclusiveRange(-tol, f.height + tol), reason: d.id);
           }
         }
         for (final l in f.labels) {
