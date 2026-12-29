@@ -1,0 +1,60 @@
+<!doctype html>
+<!--
+  Khung ảnh giới thiệu Nòte Tí — 1080x1350.
+  Copy vào promo/posts/, đặt promo/style.css + promo/assets/mascot.png cạnh đó.
+  Thay các chỗ [[...]]; xóa khối không dùng. Tọa độ dùng px tuyệt đối.
+-->
+<html lang="vi"><head><meta charset="utf-8"><link rel="stylesheet" href="../style.css">
+<style>
+  /* Ảnh chụp app trong thẻ giấy nét đứt */
+  .shot { position: absolute; left: 64px; right: 64px; background: var(--paper);
+          border: 5px dashed var(--dash); border-radius: 36px; padding: 22px; }
+  .shot img { display: block; width: 100%; border-radius: 18px; border: 3px solid #ecdccb; }
+  /* Nhãn viền đen đè lên mép thẻ */
+  .tag { position: absolute; font-weight: 800; font-size: 25px; padding: 8px 20px;
+         border: 4px solid var(--ink); border-radius: 999px; background: var(--paper); white-space: nowrap; }
+  /* Ảnh chụp kiểu polaroid (xếp chồng, xoay nhẹ) */
+  .pola { position: absolute; width: 560px; background: var(--paper); padding: 14px 14px 34px;
+          border: 4px solid var(--ink); border-radius: 18px; box-shadow: 8px 10px 0 rgba(120, 95, 70, .18); }
+  .pola img { display: block; width: 100%; border-radius: 8px; border: 2px solid #ecdccb; }
+  /* Chip nhỏ liệt kê */
+  .chips { position: absolute; left: 64px; width: 690px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .chip { font-size: 24px; font-weight: 700; padding: 7px 18px; border-radius: 999px;
+          background: var(--paper); border: 3px solid var(--dash); }
+</style></head>
+<body>
+  <div class="top">
+    <div class="brand">NÒTE TÍ</div>
+    <!-- Nhãn góc phải: chủ đề ảnh, hoặc con dấu "Coming soon" -->
+    <div class="page">[[Chủ đề]]</div>
+    <!-- <div class="page stamp">🚀 Coming soon</div> -->
+  </div>
+
+  <div class="head">
+    <h1>[[Dòng 1]],<br><span class="mark">[[dòng 2 được tô vàng]]</span></h1>
+    <div class="sub hand">[[Câu phụ dễ thương~ ✨]]</div>
+  </div>
+
+  <!-- MẪU A: 1 ảnh chụp lớn + nhãn -->
+  <div class="shot" style="top:430px"><img src="../assets/[[anh-chup]].png"></div>
+  <div class="tag" style="top:405px; left:96px; background:var(--yellow-l)">[[emoji]] [[Nhãn]]</div>
+
+  <!-- MẪU B: 3 polaroid xếp chồng (ảnh cuối trong DOM nằm trên cùng)
+  <div class="pola" style="left:52px;  top:470px; transform:rotate(-7deg)"><img src="../assets/[[a]].png"></div>
+  <div class="pola" style="left:470px; top:460px; transform:rotate(6deg)"><img src="../assets/[[b]].png"></div>
+  <div class="pola" style="left:250px; top:560px; transform:rotate(-1deg)"><img src="../assets/[[anh-chinh]].png"></div>
+  -->
+
+  <!-- Danh sách đánh số (tối đa 4 ý; >3 ý thì bỏ .foot để khỏi đè) -->
+  <div class="feats" style="top:975px">
+    <div class="feat"><div class="num" style="background:var(--yellow-l)">1</div><div><b>[[Ý 1]]</b></div></div>
+    <div class="feat"><div class="num" style="background:#dbe8fa">2</div><div><b>[[Ý 2]]</b></div></div>
+    <div class="feat"><div class="num" style="background:#fbe0dc">3</div><div><b>[[Ý 3]]</b></div></div>
+  </div>
+
+  <!-- Mascot Nò + bong bóng thoại ở góc dưới phải -->
+  <div class="bubble hand tail-down" style="left:836px; top:990px; font-size:23px; padding:10px 20px">[[Nò nói gì đó]]<br>[[dòng 2]]</div>
+  <img class="mascot" src="../assets/mascot.png" style="left:820px; top:1100px; width:215px">
+
+  <div class="foot"><div>noteti · bảng trắng vẽ tay cho học &amp; dạy</div></div>
+</body></html>

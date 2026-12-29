@@ -1,0 +1,107 @@
+/* Bộ nhận diện lấy từ ảnh đại diện: nền kem, vòng nét đứt be, chữ đen đậm nghiêng. */
+:root {
+  --bg: #fff3ee;
+  --paper: #fffdfb;
+  --dash: #e2cdb0;
+  --ink: #1d1a17;
+  --soft: #7a6553;
+  --blue: #8fb3e8;
+  --blue-d: #4f7fc9;
+  --pink: #f6c6c0;
+  --pink-d: #e0786c;
+  --yellow: #f7dc5c;
+  --yellow-l: #fbe9a0;
+  --green: #a8d8b9;
+  --green-d: #4fa673;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { width: 1080px; height: 1350px; overflow: hidden; }
+
+body {
+  position: relative;
+  background-color: var(--bg);
+  background-image: radial-gradient(#ead8c4 2.6px, transparent 2.6px);
+  background-size: 40px 40px;
+  background-position: 20px 20px;
+  font-family: 'Segoe UI', sans-serif;
+  color: var(--ink);
+}
+
+.hand { font-family: 'Segoe Print', 'Comic Sans MS', cursive; }
+
+.top {
+  position: absolute; top: 56px; left: 64px; right: 64px;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.brand {
+  font-weight: 900; font-style: italic; font-size: 30px; letter-spacing: 1px;
+  background: var(--paper); border: 4px dashed var(--dash); border-radius: 999px;
+  padding: 8px 26px;
+}
+.page {
+  font-weight: 700; font-size: 26px; color: var(--soft);
+  background: var(--paper); border-radius: 999px; padding: 10px 24px;
+  border: 3px solid var(--dash);
+}
+
+.head { position: absolute; top: 150px; left: 64px; right: 64px; }
+h1 {
+  font-weight: 900; font-style: italic; font-size: 84px; line-height: 1.08;
+  letter-spacing: -1px;
+}
+.mark {
+  background: linear-gradient(transparent 58%, var(--yellow-l) 58%, var(--yellow-l) 92%, transparent 92%);
+  padding: 0 6px;
+}
+.sub { margin-top: 18px; font-size: 32px; color: var(--soft); }
+
+.card {
+  position: absolute; left: 64px; right: 64px;
+  background: var(--paper);
+  border: 5px dashed var(--dash);
+  border-radius: 40px;
+  overflow: hidden;
+}
+.card svg { display: block; width: 100%; height: 100%; }
+
+.feats {
+  position: absolute; left: 64px; right: 64px;
+  display: flex; flex-direction: column; gap: 22px;
+}
+.feat { display: flex; align-items: center; gap: 24px; }
+.num {
+  flex: none; width: 64px; height: 64px; border-radius: 50%;
+  border: 4px solid var(--ink);
+  display: grid; place-items: center;
+  font-weight: 900; font-style: italic; font-size: 32px;
+}
+.feat b { display: block; font-size: 34px; font-weight: 800; line-height: 1.2; }
+.feat span { display: block; font-size: 25px; color: var(--soft); margin-top: 2px; }
+
+.mascot { position: absolute; }
+.bubble {
+  position: absolute;
+  background: var(--paper); border: 4px solid var(--ink); border-radius: 30px;
+  padding: 14px 26px; font-size: 26px; line-height: 1.35;
+}
+.bubble::after {
+  content: ''; position: absolute; width: 26px; height: 26px;
+  background: var(--paper); border-right: 4px solid var(--ink); border-bottom: 4px solid var(--ink);
+}
+.bubble.tail-right::after { right: -17px; top: 50%; transform: translateY(-50%) rotate(-45deg); }
+.bubble.tail-down::after { bottom: -17px; left: 60%; transform: rotate(45deg); }
+
+.foot {
+  position: absolute; bottom: 44px; left: 64px; right: 64px;
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 24px; color: var(--soft); font-weight: 600;
+}
+.foot .swipe { font-weight: 800; color: var(--ink); }
+
+/* Con dấu góc phải, vd. "🚀 Coming soon" */
+.page.stamp {
+  background: var(--pink); color: var(--ink); border: 4px solid var(--ink);
+  font-weight: 900; font-style: italic; transform: rotate(3deg);
+}
