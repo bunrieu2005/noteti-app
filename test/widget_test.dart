@@ -43,7 +43,7 @@ const _minimal = NotetiApp(initialTheme: NotetiThemes.minimalLight);
 const _openOverview = 'Tổng quan: xem lưới mọi trang';
 
 /// Tooltip ô "Hình học" khi đang kéo vẽ một hình cơ bản.
-const _drawing = 'Hình học (M) — đang vẽ:';
+const _drawing = 'Toán (M) — đang vẽ:';
 const _closeOverview = 'Đóng Tổng quan, quay lại viết (Esc)';
 
 final _thumbnails = find.byWidgetPredicate(
@@ -445,7 +445,7 @@ void main() {
         'Chữ',
         'Lập trình',
         'Đường',
-        'Hình học',
+        'Toán',
         'Kéo',
       ]) {
         expect(find.text(label), findsOneWidget);
@@ -534,7 +534,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
       await tester.pump();
       expect(
-          _button(tester, Icons.category_outlined)
+          _button(tester, Icons.functions)
               .style
               ?.backgroundColor
               ?.resolve(<WidgetState>{}),

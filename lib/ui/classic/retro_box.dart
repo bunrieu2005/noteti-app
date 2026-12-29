@@ -30,8 +30,8 @@ class RetroButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = NotetiThemeData.of(context);
     final fg = onPressed == null ? t.mutedText : t.text;
-    final shape =
-        RoundedRectangleBorder(side: t.borderSide, borderRadius: t.borderRadius);
+    final shape = RoundedRectangleBorder(
+        side: t.borderSide, borderRadius: t.borderRadius);
     Widget button = Material(
       color: selected ? t.accent : t.button,
       shape: shape,

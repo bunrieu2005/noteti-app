@@ -4,11 +4,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../geometry/algebra_layout.dart';
+import '../models/algebra/algebra_element.dart';
 import '../models/math_stamp.dart';
 import '../models/stroke_point.dart';
 import 'drawing_controller.dart';
 import 'hold_detector.dart';
-import 'page_layout.dart';
 
 enum _Action {
   draw,
@@ -31,6 +32,9 @@ enum _Action {
 
   /// Kéo thân / tay nắm của chữ hoặc ảnh đang chọn.
   selectionDrag,
+
+  /// Bấm-kéo quét tô các ô (lưới xúc xắc đang chọn).
+  algebraPaint,
 }
 
 /// Nhận pointer thô qua [Listener], phân nhánh theo thiết bị và công cụ.
@@ -143,12 +147,12 @@ class _InputRouterState extends State<InputRouter> {
 
   /// Tọa độ trong trang đang chọn — hệ tọa độ mà controller dùng.
   Offset _local(Offset screen) =>
-      _doc(screen) - PageLayout.origin(_c.activePageIndex);
+      _doc(screen) - _c.layout.origin(_c.activePageIndex);
 
   Offset _world(PointerEvent e) => _local(e.localPosition);
 
   /// Trang dưới điểm màn hình, null nếu ở mặt bàn / khe giữa các trang.
-  int? _pageAt(Offset screen) => PageLayout.pageAt(_doc(screen), _c.pageCount);
+  int? _pageAt(Offset screen) => _c.layout.pageAt(_doc(screen));
 
   StrokePoint _toPoint(PointerEvent e) {
     final w = _world(e);
@@ -211,8 +215,8 @@ class _InputRouterState extends State<InputRouter> {
     if (action != _Action.pan) {
       final selected = _c.selectedIndex;
       // Chế độ vẽ hình: hình vừa vẽ (đang chọn) vẫn kéo / đổi cỡ được.
-      final shapeHandles = action == _Action.stampDraw &&
-          _c.selectedElement is MathStampElement;
+      final shapeHandles =
+          action == _Action.stampDraw && _c.selectedElement is MathStampElement;
       final handle =
           canSelect || shapeHandles ? _c.selectionHandleAt(world) : null;
       if (selected != null && handle != null) {
@@ -221,8 +225,18 @@ class _InputRouterState extends State<InputRouter> {
           _c.activateAt(selected, world); // sửa chữ / ô / thay ảnh
           return;
         }
-        action = _Action.selectionDrag;
-        _c.beginDrag(selected, world, handle);
+        final target = _c.selectedElement;
+        if (handle == SelectionHandle.body &&
+            target is AlgebraElement &&
+            algebraPaintable(target) &&
+            _c.beginAlgebraPaint(selected, world)) {
+          action = _Action.algebraPaint;
+        } else {
+          action = _Action.selectionDrag;
+          _c.beginDrag(selected, world, handle);
+          // Bấm (không kéo) lên đối tượng Đại số đã chọn = tô / đổi vùng.
+          if (handle == SelectionHandle.body) _c.armAlgebraTap();
+        }
       } else if (canSelect) {
         final hit =
             _c.selectableAt(world, includeStamps: action == _Action.select);
@@ -278,6 +292,7 @@ class _InputRouterState extends State<InputRouter> {
       case _Action.resizeArray:
       case _Action.select:
       case _Action.selectionDrag:
+      case _Action.algebraPaint:
         break;
     }
   }
@@ -305,6 +320,8 @@ class _InputRouterState extends State<InputRouter> {
         // Shift khi kéo góc mẫu hình: khóa tỉ lệ.
         _c.dragTo(_world(e),
             keepAspect: HardwareKeyboard.instance.isShiftPressed);
+      case _Action.algebraPaint:
+        _c.algebraPaintTo(_world(e));
       case _Action.textPress:
       case _Action.codePress:
       case _Action.select:
@@ -344,6 +361,8 @@ class _InputRouterState extends State<InputRouter> {
         _c.endArrayResize();
       case _Action.selectionDrag:
         _c.endDrag();
+      case _Action.algebraPaint:
+        _c.endAlgebraPaint();
       case _Action.select:
       case null:
         break;
@@ -374,6 +393,8 @@ class _InputRouterState extends State<InputRouter> {
         _c.panning = false;
       case _Action.resizeArray:
         _c.endArrayResize();
+      case _Action.algebraPaint:
+        _c.endAlgebraPaint();
       case _Action.selectionDrag:
         _c.endDrag();
       case _Action.textPress:

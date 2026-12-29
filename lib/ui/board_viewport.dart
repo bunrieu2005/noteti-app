@@ -13,7 +13,7 @@ import '../storage/file_actions.dart';
 import '../storage/png_exporter.dart';
 import 'selection_toolbar.dart';
 import 'sim_picker.dart';
-import 'stamp_picker.dart';
+import 'math_picker.dart';
 import 'app_settings.dart';
 import 'page_overview.dart';
 import 'theme/noteti_theme.dart';
@@ -142,7 +142,7 @@ class BoardViewport extends StatelessWidget {
                   const SingleActivator(LogicalKeyboardKey.keyI):
                       settings.toggleIndices,
                   const SingleActivator(LogicalKeyboardKey.keyM): () =>
-                      openStampLibrary(context, files),
+                      openMathLibrary(context, files),
                   const SingleActivator(LogicalKeyboardKey.keyD): () =>
                       openSimPicker(context, files),
                 },

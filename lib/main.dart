@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'canvas/drawing_controller.dart';
 import 'storage/file_actions.dart';
+import 'ui/algebra/algebra_actions.dart';
 import 'ui/app_settings.dart';
 import 'ui/board_viewport.dart';
 import 'ui/classic/classic_frame.dart';
@@ -77,6 +78,8 @@ class _BoardScreenState extends State<BoardScreen> {
   void initState() {
     super.initState();
     _controller.textEdit.addListener(_onTextEditChanged);
+    // Bấm đúp đồ thị hàm số → hộp thoại sửa.
+    _controller.onEditAlgebra = _editAlgebra;
     widget.settings.addListener(_onSettingsChanged);
     _files
       ..confirm = _confirm
@@ -91,6 +94,11 @@ class _BoardScreenState extends State<BoardScreen> {
       },
       onHide: _files.flushAutosave,
     );
+  }
+
+  Future<void> _editAlgebra(int index) async {
+    await editAlgebraElement(context, _controller, index);
+    _refocusBoard();
   }
 
   Future<bool> _confirm(String message) async {

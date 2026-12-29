@@ -33,7 +33,7 @@ class ActivePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final active = controller.active;
     final cam = controller.camera;
-    final origin = PageLayout.origin(controller.activePageIndex);
+    final origin = controller.layout.origin(controller.activePageIndex);
     canvas
       ..save()
       ..translate(cam.offset.dx, cam.offset.dy)
@@ -52,7 +52,10 @@ class ActivePainter extends CustomPainter {
           ..color = palette.eraserRing,
       );
     }
-    canvas.clipRect(PageLayout.localPageRect);
+    // Cắt theo khung trang, nhưng cho vẽ lố mép dưới: thả bút là trang
+    // tự dài ra chứa nét đó.
+    canvas.clipRect(
+        const Rect.fromLTWH(0, 0, PageLayout.pageWidth, PageGrowth.maxHeight));
 
     final snap = active.snapPreview;
     if (snap != null) {

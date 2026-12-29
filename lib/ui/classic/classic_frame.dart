@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../canvas/drawing_controller.dart';
 import '../../storage/file_actions.dart';
 import '../app_settings.dart';
-import '../stamp_picker.dart';
+import '../math_picker.dart';
 import '../theme/noteti_theme.dart';
 import '../tool_specs.dart';
 import 'classic_menu_bar.dart';
@@ -69,7 +69,7 @@ class ClassicFrame extends StatelessWidget {
                       child: ToolColumn(
                         controller: controller,
                         files: files,
-                        onStampLibrary: () => openStampLibrary(context, files),
+                        onMathLibrary: () => openMathLibrary(context, files),
                       ),
                     ),
                     Expanded(

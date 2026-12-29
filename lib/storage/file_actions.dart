@@ -16,6 +16,7 @@ import '../canvas/page_layout.dart';
 import '../code/code_highlighter.dart';
 import '../geometry/image_geometry.dart';
 import '../geometry/math_stamps/catalog.dart';
+import '../models/algebra/algebra_element.dart';
 import '../models/code_block.dart';
 import '../models/image_element.dart';
 import '../models/math_stamp.dart';
@@ -477,6 +478,29 @@ class FileActions extends ChangeNotifier {
     ));
   }
 
+  /// Chèn [text] thành khối chữ (không tự nhận code) giữa phần trang đang
+  /// nhìn — vd kết quả máy tính Tổ hợp.
+  void insertPlainText(String text) {
+    controller.commitTextEdit();
+    controller.overview = false;
+    controller.insertElement(textElementFor(text,
+        center: _visibleCenterOf(controller.activePageIndex),
+        fontSize: controller.textFontSize,
+        font: controller.textFont,
+        color: controller.color));
+  }
+
+  /// Bảng Toán → Đại số: chèn [e] vào giữa phần trang đang nhìn (tự kẹp
+  /// vừa trang), màu theo bút hiện tại.
+  void insertAlgebra(AlgebraElement e) {
+    controller.commitTextEdit();
+    controller.overview = false;
+    final c = _visibleCenterOf(controller.activePageIndex);
+    controller.insertAlgebra(e
+        .withColor(controller.color)
+        .moveTo(c.dx - e.width / 2, c.dy - e.height / 2));
+  }
+
   /// Hộp thoại Mô phỏng → chèn [sim] vào giữa phần trang đang nhìn (tự
   /// thu nhỏ / kẹp cho vừa trang).
   void insertSim(SimElement sim) {
@@ -523,14 +547,14 @@ class FileActions extends ChangeNotifier {
   /// khuất hẳn → tâm trang.
   Offset _visibleCenterOf(int page) {
     final cam = controller.camera;
-    final pageRect = PageLayout.pageRect(page);
+    final pageRect = controller.layout.pageRect(page);
     final visible = cam.viewport.isEmpty
         ? Rect.zero
         : cam.visibleWorld(cam.viewport).intersect(pageRect);
     final center = visible.width > 0 && visible.height > 0
         ? visible.center
         : pageRect.center;
-    return center - PageLayout.origin(page);
+    return center - controller.layout.origin(page);
   }
 
   // ------------------------------------------------------ Trang

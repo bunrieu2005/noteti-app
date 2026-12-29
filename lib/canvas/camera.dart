@@ -27,7 +27,7 @@ class Camera extends ChangeNotifier {
   Offset _offset = Offset.zero;
   double _scale = 1;
   Size _viewport = Size.zero;
-  int _pageCount = 1;
+  PageStack _pages = PageStack.uniform(1);
   bool _fitted = false;
   int? _pendingPage;
   bool _notifyScheduled = false;
@@ -75,10 +75,18 @@ class Camera extends ChangeNotifier {
   Rect visibleWorld(Size size) => Rect.fromPoints(
       toWorld(Offset.zero), toWorld(size.bottomRight(Offset.zero)));
 
-  /// Số trang hiện có — để giới hạn cuộn.
+  /// Số trang hiện có (mọi trang cao chuẩn) — để giới hạn cuộn.
   set pageCount(int value) {
-    if (value == _pageCount) return;
-    _pageCount = value;
+    if (value == _pages.count) return;
+    pages = PageStack.uniform(value);
+  }
+
+  /// Dải trang (chiều cao từng trang) — để giới hạn cuộn / cuộn tới trang.
+  PageStack get pages => _pages;
+
+  set pages(PageStack value) {
+    if (identical(value, _pages)) return;
+    _pages = value;
     _clampAndNotify();
   }
 
@@ -181,7 +189,8 @@ class Camera extends ChangeNotifier {
   }
 
   void _scrollTo(int index) {
-    _offset = Offset(_offset.dx, margin - PageLayout.origin(index).dy * _scale);
+    _offset = Offset(_offset.dx,
+        margin - _pages.top(index.clamp(0, _pages.count - 1)) * _scale);
   }
 
   void _setScale(double target, Offset focal) {
@@ -204,7 +213,7 @@ class Camera extends ChangeNotifier {
     } else {
       dx = _offset.dx.clamp(_viewport.width - w - margin, margin);
     }
-    final h = PageLayout.contentHeight(_pageCount) * _scale;
+    final h = _pages.contentHeight * _scale;
     final minDy = _viewport.height - h - margin;
     final dy = minDy >= margin ? margin : _offset.dy.clamp(minDy, margin);
     _offset = Offset(dx, dy);

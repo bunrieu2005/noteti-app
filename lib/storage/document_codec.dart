@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../canvas/page_layout.dart';
 import '../geometry/element_transform.dart';
+import '../models/algebra/algebra_element.dart';
 import '../models/array_element.dart';
 import '../models/code_block.dart';
 import '../models/element.dart';
@@ -21,6 +22,7 @@ import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
 import '../ui/app_settings.dart';
+import 'algebra_codec.dart';
 
 /// Toàn bộ nội dung một cuốn vở: các trang + cấu hình hiển thị.
 ///
@@ -237,6 +239,7 @@ CanvasElement _withSimName(CanvasElement e, Map<String, Object?> m) {
 }
 
 Map<String, Object?> _encodeElementBody(CanvasElement e) {
+  if (e is AlgebraElement) return encodeAlgebra(e);
   if (e is Stroke) {
     final stride = e.pressureSensitive;
     return <String, Object?>{
@@ -642,6 +645,8 @@ CanvasElement _decodeElement(
         height: _positive(m, 'height'),
         quarterTurns: m['rotation'] is int ? (m['rotation'] as int) % 4 : 0,
       );
+    case 'algebra':
+      return decodeAlgebra(m);
     case 'stamp':
       // Id mẫu lạ (file từ bản mới hơn) vẫn giữ nguyên — hiển thị khung chờ
       // và lưu lại đúng như cũ, không làm mất dữ liệu.

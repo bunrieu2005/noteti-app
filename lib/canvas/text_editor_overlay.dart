@@ -9,7 +9,6 @@ import '../ui/board_theme.dart';
 import 'code_editor_overlay.dart';
 import 'drawing_controller.dart';
 import 'element_renderer.dart';
-import 'page_layout.dart';
 
 /// Ô nhập chữ nổi trên canvas, đặt đúng vị trí bảng và co giãn theo zoom.
 ///
@@ -39,7 +38,7 @@ class TextEditorOverlay extends StatelessWidget {
           builder: (context, _) {
             final cam = controller.camera;
             // Phiên gõ luôn thuộc trang đang chọn (không đổi trang khi đang gõ).
-            final origin = PageLayout.origin(controller.activePageIndex);
+            final origin = controller.layout.origin(controller.activePageIndex);
             final pos = cam.toScreen(origin + Offset(session.x, session.y));
             final Widget box = session.isCode
                 ? CodeEditBox(
@@ -199,7 +198,8 @@ class _TextBoxState extends State<_TextBox> {
           // Ô mảng / bảng mô phỏng: Tab → lưu và sửa tiếp ô kế.
           if (cell != null)
             const SingleActivator(LogicalKeyboardKey.tab): () =>
-                widget.controller.editNextSimCell(),
+                widget.controller.editNextSimCell() ||
+                widget.controller.editNextAlgebraSlot(),
         },
         child: editor,
       ),

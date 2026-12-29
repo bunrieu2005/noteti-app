@@ -3,9 +3,18 @@ import 'package:flutter/material.dart';
 
 import '../canvas/drawing_controller.dart';
 import '../canvas/element_renderer.dart';
-import '../canvas/page_layout.dart';
 import '../canvas/sim_renderer.dart';
 import '../geometry/math_stamps/catalog.dart';
+import '../models/algebra/algebra_element.dart';
+import '../models/algebra/contingency_table.dart';
+import '../models/algebra/dice_grid.dart';
+import '../models/algebra/function_graph.dart';
+import '../models/algebra/number_line.dart';
+import '../models/algebra/prob_tree.dart';
+import '../models/algebra/slot_box.dart';
+import '../models/algebra/urn_model.dart';
+import '../models/algebra/variation_table.dart';
+import '../models/algebra/venn.dart';
 import '../models/code_block.dart';
 import '../models/element.dart';
 import '../models/array_element.dart';
@@ -21,6 +30,7 @@ import '../models/text_node.dart';
 import '../storage/file_actions.dart';
 import 'theme/noteti_theme.dart';
 
+part 'algebra_toolbar.dart';
 part 'sim_toolbar.dart';
 
 /// Thanh nổi ngay trên (hoặc dưới, nếu sát mép trên) chữ / ảnh đang chọn.
@@ -30,7 +40,7 @@ part 'sim_toolbar.dart';
 /// - Ảnh: [−] [+] | [Đổi ảnh] | [Xoay 90°] | [Tỉ lệ gốc] | [Xóa]
 /// - Mẫu hình học: [−] [+] [Tỉ lệ] | [Nét đứt] [Nhãn] [Đường phụ] | [Xóa]
 ///   (Nhãn / Đường phụ chỉ hiện khi hình có lớp đó.)
-/// - Mô phỏng: xem sim_toolbar.dart.
+/// - Mô phỏng: xem sim_toolbar.dart; Đại số: xem algebra_toolbar.dart.
 ///
 /// Ẩn khi đang kéo, đang gõ chữ, ở Tổng quan hoặc khi đối tượng đã cuộn
 /// khuất. Chỉ phần thanh nhận chuột; vùng còn lại để canvas xử lý.
@@ -56,7 +66,7 @@ class SelectionToolbar extends StatelessWidget {
         }
         final cam = c.camera;
         final frame = cam.toScreenRect(DrawingController.frameOf(e)
-            .shift(PageLayout.origin(c.activePageIndex)));
+            .shift(c.layout.origin(c.activePageIndex)));
         if (!frame.overlaps(Offset.zero & cam.viewport)) {
           return const SizedBox.shrink();
         }
@@ -77,6 +87,7 @@ class SelectionToolbar extends StatelessWidget {
       onPressed: c.deleteSelected,
     );
     if (e is SimElement) return _simButtons(context, c, e, delete);
+    if (e is AlgebraElement) return _algebraButtons(context, c, e, delete);
     if (e is ArrayElement) {
       return [
         _Action(

@@ -361,14 +361,15 @@ void main() {
       expect(c.lineStyle, LineStyle.doubleArrow);
     });
 
-    testWidgets('Hình học → Hình cơ bản → Hình vuông → kéo vẽ trên trang',
+    testWidgets(
+        'Toán → Hình học → Hình cơ bản → Hình vuông → kéo vẽ trên trang',
         (tester) async {
       await tester.pumpWidget(const NotetiApp());
       final c = _controllerOf(tester);
 
-      await tester.ensureVisible(find.text('Hình học'));
+      await tester.ensureVisible(find.text('Toán'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Hình học'));
+      await tester.tap(find.text('Toán'));
       await tester.pumpAndSettle();
       // Tab đầu là Hình cơ bản.
       await tester.tap(find.text('Hình vuông'));
@@ -378,7 +379,7 @@ void main() {
       expect(
           tester
               .widget<RetroButton>(find.ancestor(
-                  of: find.byTooltip('Hình học (M) — đang vẽ: Hình vuông'),
+                  of: find.byTooltip('Toán (M) — đang vẽ: Hình vuông'),
                   matching: find.byType(RetroButton)))
               .selected,
           isTrue);

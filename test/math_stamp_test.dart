@@ -190,7 +190,8 @@ void main() {
       expect(ids('tron'), contains('circle-detail'));
 
       expect(ids('Oxyz'), ['axes-oxyz']);
-      expect(ids('venn'), ['venn2']);
+      // Venn tĩnh đã ẩn (thay bằng Venn tương tác bên Đại số).
+      expect(ids('venn'), isEmpty);
       expect(ids('trục số'), hasLength(4));
       expect(
           ids('đều'),
@@ -208,7 +209,8 @@ void main() {
       expect(ids('lập phương'), containsAll(['cube', 'cube-diagonals']));
       expect(ids('chóp cơ bản'), containsAll(['pyr3', 'pyr4']));
       expect(ids('không có hình này'), isEmpty);
-      expect(StampCatalog.search('  '), hasLength(StampCatalog.all.length));
+      expect(StampCatalog.search('  '),
+          hasLength(StampCatalog.visible.length));
     });
   });
 

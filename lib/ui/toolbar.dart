@@ -8,7 +8,7 @@ import 'app_settings.dart';
 import 'line_style_popover.dart';
 import 'pen_options.dart';
 import 'programming_panel.dart';
-import 'stamp_picker.dart';
+import 'math_picker.dart';
 import 'theme/noteti_theme.dart';
 import 'theme/themes.dart';
 import 'tool_specs.dart';
@@ -111,7 +111,7 @@ class Toolbar extends StatelessWidget {
                     icon: ToolSpec.of(DrawingTool.shape).icon(),
                     tooltip: ToolSpec.of(DrawingTool.shape).tooltip,
                     selected: c.tool == DrawingTool.shape,
-                    onPressed: () => openStampLibrary(context, files),
+                    onPressed: () => openMathLibrary(context, files),
                   ),
                   const _Separator(),
                   // Điều hướng.

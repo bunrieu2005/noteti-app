@@ -44,8 +44,10 @@ extension SimInteraction on DrawingController {
     return pointerAt(e, p.dx, p.dy, tolerance: 3 / camera.scale);
   }
 
-  /// Thu nhỏ ô cho vừa trang rồi kẹp vị trí vào trong trang.
-  static SimElement fitToPage(SimElement e) {
+  /// Thu nhỏ ô cho vừa trang rồi kẹp vị trí vào trong trang cao
+  /// [pageHeight] (mặc định: trang dài nhất — trang tự giãn khi lố mép).
+  static SimElement fitToPage(SimElement e,
+      {double pageHeight = PageGrowth.maxHeight}) {
     const availW = PageLayout.pageWidth - 2 * pageMargin;
     const availH = PageLayout.pageHeight - 2 * pageMargin;
     final k = math.min(1.0, math.min(availW / e.width, availH / e.height));
@@ -56,7 +58,7 @@ extension SimInteraction on DrawingController {
     }
 
     final x = clamp(r.x, r.width, PageLayout.pageWidth);
-    final y = clamp(r.y, r.height, PageLayout.pageHeight);
+    final y = clamp(r.y, r.height, pageHeight);
     if (x != r.x || y != r.y) r = r.moveTo(x, y);
     return r;
   }
@@ -66,7 +68,9 @@ extension SimInteraction on DrawingController {
   void insertSim(SimElement e) {
     if (isEditingText) commitTextEdit();
     if (_busy) return;
-    _execute(AddElementCommand(fitToPage(e)));
+    // Chèn mới: vừa trong trang hiện tại (không tự làm trang dài ra).
+    _execute(AddElementCommand(
+        fitToPage(e, pageHeight: _stack.height(_activePage))));
     _tool = DrawingTool.select;
     select(_elements.length - 1);
     _notify();
@@ -239,6 +243,10 @@ extension SimInteraction on DrawingController {
   void activateAt(int index, Offset p) {
     if (index < 0 || index >= _elements.length) return;
     final e = _elements[index];
+    if (e is AlgebraElement) {
+      _activateAlgebra(index, e, p);
+      return;
+    }
     if (e is SimGraph) {
       _activateGraph(index, e, p);
       return;
@@ -313,6 +321,7 @@ extension SimInteraction on DrawingController {
           b.top < o.bottom &&
           o.top < b.bottom);
     }
+
     var x = a.x;
     var y = a.y + a.height + gap;
     final added = <SimElement>[];
@@ -568,11 +577,11 @@ extension SimInteraction on DrawingController {
       final k = math.min(
           scale,
           math.min((PageLayout.pageWidth - o.x) / o.width,
-              (PageLayout.pageHeight - o.y) / o.height));
+              (PageGrowth.maxHeight - o.y) / o.height));
       return o.withCell(o.cell * k);
     }
     final d = p - _dragStart;
-    final maxY = PageLayout.pageHeight - o.height;
+    final maxY = PageGrowth.maxHeight - o.height;
     return o.moveTo(
         DrawingController._clampX(o.x + d.dx, o.width),
         (o.y + d.dy)

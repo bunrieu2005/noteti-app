@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 
 import '../code/code_highlighter.dart';
+import '../geometry/algebra_layout.dart';
 import '../geometry/array_recognizer.dart';
 import '../geometry/hit_test.dart';
 import '../geometry/image_geometry.dart';
@@ -13,6 +14,12 @@ import '../geometry/point_filter.dart';
 import '../geometry/shape_geometry.dart';
 import '../geometry/shape_recognizer.dart';
 import '../geometry/sim_layout.dart';
+import '../models/algebra/algebra_element.dart';
+import '../models/algebra/contingency_table.dart';
+import '../models/algebra/dice_grid.dart';
+import '../models/algebra/number_line.dart';
+import '../models/algebra/prob_tree.dart';
+import '../models/algebra/venn.dart';
 import '../models/array_element.dart';
 import '../models/code_block.dart';
 import '../models/element.dart';
@@ -38,6 +45,7 @@ import 'image_cache.dart';
 import 'page_layout.dart';
 import 'sim_renderer.dart';
 
+part 'algebra_interaction.dart';
 part 'sim_interaction.dart';
 
 enum DrawingTool {
@@ -82,6 +90,7 @@ class TextEditSession {
     this.textBox,
     this.language,
     this.simIndex,
+    this.algebraIndex,
   });
 
   final int id;
@@ -107,7 +116,11 @@ class TextEditSession {
   /// Đang sửa ô [cell] của đối tượng mô phỏng tại [simIndex] (mảng / bảng).
   final int? simIndex;
 
-  bool get isCell => arrayIndex != null || simIndex != null;
+  /// Đang sửa ô [cell] của đối tượng Đại số tại [algebraIndex].
+  final int? algebraIndex;
+
+  bool get isCell =>
+      arrayIndex != null || simIndex != null || algebraIndex != null;
   bool get isCode => language != null;
 
   TextEditSession withFont(TextFont value) => TextEditSession(
@@ -125,6 +138,7 @@ class TextEditSession {
         textBox: textBox,
         language: language,
         simIndex: simIndex,
+        algebraIndex: algebraIndex,
       );
 }
 
@@ -388,7 +402,7 @@ class DrawingController extends ChangeNotifier {
   void _revealActivePage() {
     if (camera.viewport.isEmpty) return;
     final center = camera.toWorld(camera.viewportCenter);
-    if (PageLayout.nearestPage(center.dy, _pages.length) != _activePage) {
+    if (_stack.nearestPage(center.dy) != _activePage) {
       camera.scrollToPage(_activePage);
     }
   }
@@ -471,6 +485,7 @@ class DrawingController extends ChangeNotifier {
         value == DrawingTool.text ||
         value == DrawingTool.code;
     final selectOnly = selectedElement is MathStampElement ||
+        selectedElement is AlgebraElement ||
         selectedElement is SimElement ||
         selectedElement is ArrayElement;
     if (!keeps || (value != DrawingTool.select && selectOnly)) {
@@ -488,6 +503,9 @@ class DrawingController extends ChangeNotifier {
       _updateSelected((e) => e is MathStampElement && e.color != value
           ? e.copyWith(color: value)
           : e);
+    } else if (selectedElement is AlgebraElement) {
+      _updateSelected((e) =>
+          e is AlgebraElement && e.color != value ? e.withColor(value) : e);
     } else if (_tool == DrawingTool.hand || _tool == DrawingTool.eraser) {
       _tool = DrawingTool.pen;
     }
@@ -582,6 +600,7 @@ class DrawingController extends ChangeNotifier {
       _erasing ||
       _resizeIndex != null ||
       _dragIndex != null ||
+      _paintIndex != null ||
       isEditingText;
 
   // ---------------------------------------------------------------- Bút
@@ -1050,6 +1069,11 @@ class DrawingController extends ChangeNotifier {
       _commitSimCell(simIndex, s.cell!, text.trim());
       return;
     }
+    final algebraIndex = s.algebraIndex;
+    if (algebraIndex != null && s.cell != null) {
+      _commitAlgebraSlot(algebraIndex, s.cell!, text.trim());
+      return;
+    }
 
     final arrayIndex = s.arrayIndex;
     final cell = s.cell;
@@ -1341,6 +1365,21 @@ class DrawingController extends ChangeNotifier {
   /// Bấm đúp ảnh → xin thay ảnh khác ([FileActions] mở hộp thoại chọn file).
   void Function(int index)? onReplaceImage;
 
+  /// Bấm đúp đối tượng Đại số ngoài ô sửa (đồ thị → hộp thoại sửa hàm…).
+  void Function(int index)? onEditAlgebra;
+
+  /// Lượt kéo bắt đầu trên đối tượng đã chọn sẵn: thả mà không kéo = bấm
+  /// vùng (tô / đổi trạng thái) — xem [armAlgebraTap].
+  bool _tapArmed = false;
+
+  /// Cú bấm tô gần nhất (để bấm đúp hoàn lại).
+  UpdateElementCommand? _pendingTap;
+
+  /// Quét tô lưới xúc xắc.
+  int? _paintIndex;
+  DiceGrid? _paintOriginal;
+  bool _paintOn = true;
+
   /// Chữ, ảnh và mẫu hình học chọn được (Array / nét / hình có thao tác
   /// riêng).
   static bool isSelectable(CanvasElement e) =>
@@ -1348,6 +1387,7 @@ class DrawingController extends ChangeNotifier {
       e is CodeBlockElement ||
       e is ImageElement ||
       e is MathStampElement ||
+      e is AlgebraElement ||
       e is SimElement ||
       e is ArrayElement;
 
@@ -1399,6 +1439,7 @@ class DrawingController extends ChangeNotifier {
         CodeBlockElement c => Rect.fromLTWH(c.x, c.y, c.width, c.height),
         ImageElement i => Rect.fromLTWH(i.x, i.y, i.width, i.height),
         MathStampElement m => Rect.fromLTWH(m.x, m.y, m.width, m.height),
+        AlgebraElement a => Rect.fromLTWH(a.x, a.y, a.width, a.height),
         SimElement s => Rect.fromLTWH(s.x, s.y, s.width, s.height),
         ArrayElement a => Rect.fromLTWH(a.x, a.y, a.width, a.height),
         _ => Rect.zero,
@@ -1424,7 +1465,7 @@ class DrawingController extends ChangeNotifier {
       e == null ? null : frameOf(e),
       style: switch (e) {
         TextElement() || CodeBlockElement() => SelectionStyle.text,
-        MathStampElement() => SelectionStyle.stamp,
+        MathStampElement() || AlgebraElement() => SelectionStyle.stamp,
         SimElement() => SelectionStyle.sim,
         ArrayElement() => SelectionStyle.frame,
         _ => SelectionStyle.image,
@@ -1457,6 +1498,7 @@ class DrawingController extends ChangeNotifier {
         final e = _elements[i];
         if (e is SimElement && e.contains(p.dx, p.dy)) return i;
         if (e is ArrayElement && e.cellAt(p.dx, p.dy) != null) return i;
+        if (e is AlgebraElement && e.contains(p.dx, p.dy)) return i;
       }
       for (var i = _elements.length - 1; i >= 0; i--) {
         final e = _elements[i];
@@ -1481,7 +1523,7 @@ class DrawingController extends ChangeNotifier {
     if (e == null || isEditingText) return null;
     final tol = handleTolerance / camera.scale;
     final r = frameOf(e);
-    if (e is MathStampElement) {
+    if (e is MathStampElement || e is AlgebraElement) {
       final c = cornerAt(
           (x: r.left, y: r.top, width: r.width, height: r.height),
           p.dx,
@@ -1538,6 +1580,7 @@ class DrawingController extends ChangeNotifier {
     _dragOriginal = e;
     _dragStart = start;
     _dragHandle = handle;
+    _tapArmed = false;
     _setSelected(index);
     _dragPointer = null;
     _dragVertex = null;
@@ -1570,11 +1613,13 @@ class DrawingController extends ChangeNotifier {
       TextElement t => _draggedText(t, h, p),
       CodeBlockElement c => _draggedCode(c, h, p),
       MathStampElement m => _draggedStamp(m, h, p, keepAspect: keepAspect),
+      AlgebraElement a => _draggedAlgebra(a, h, p, keepAspect: keepAspect),
       SimElement s => _draggedSim(s, h, p),
       ArrayElement a => _draggedArray(a, p),
       _ => o,
     };
     revision.value++;
+    _syncLayout(); // kéo lố mép dưới → trang giãn ngay
     _syncSelection();
   }
 
@@ -1588,13 +1633,59 @@ class DrawingController extends ChangeNotifier {
     _dragPointer = null;
     _dragVertex = null;
     _dragFrozen = false;
+    final tap = _tapArmed;
+    _tapArmed = false;
     if (i == null || original == null) return;
     final current = _elements[i];
     if (identical(current, original)) {
+      // Bấm (không kéo) lên đối tượng Đại số đã chọn → tô / đổi vùng.
+      if (tap && current is AlgebraElement) {
+        _tapAlgebra(i, _dragStart);
+        return;
+      }
       notifyListeners();
       return;
     }
     _push(UpdateElementCommand(i, original, current));
+  }
+
+  /// Gọi ngay sau [beginDrag] khi bấm lên đối tượng ĐÃ chọn sẵn: thả mà
+  /// không kéo sẽ là bấm vùng (Đại số).
+  void armAlgebraTap() => _tapArmed = true;
+
+  AlgebraElement _draggedAlgebra(AlgebraElement o, SelectionHandle h, Offset p,
+      {required bool keepAspect}) {
+    if (h == SelectionHandle.body) {
+      final d = p - _dragStart;
+      return o.moveTo(_clampX(o.x + d.dx, o.width), o.y + d.dy);
+    }
+    final box = (x: o.x, y: o.y, width: o.width, height: o.height);
+    final BoxRect r;
+    if (h.isCorner && keepAspect) {
+      r = resizeKeepingAspect(box, _corners.indexOf(h), p.dx, p.dy,
+          minSide: math.max(o.minWidth, o.minHeight));
+    } else {
+      r = resizeEdges(
+        box,
+        p.dx,
+        p.dy,
+        left: h == SelectionHandle.leftEdge ||
+            h == SelectionHandle.topLeft ||
+            h == SelectionHandle.bottomLeft,
+        right: h == SelectionHandle.rightEdge ||
+            h == SelectionHandle.topRight ||
+            h == SelectionHandle.bottomRight,
+        top: h == SelectionHandle.topEdge ||
+            h == SelectionHandle.topLeft ||
+            h == SelectionHandle.topRight,
+        bottom: h == SelectionHandle.bottomEdge ||
+            h == SelectionHandle.bottomLeft ||
+            h == SelectionHandle.bottomRight,
+        minWidth: o.minWidth,
+        minHeight: o.minHeight,
+      );
+    }
+    return o.withFrame(r.x, r.y, r.width, r.height);
   }
 
   /// Vị trí ngang kẹp trong lề trái / phải trang cho khung rộng [width].
@@ -1994,7 +2085,7 @@ class DrawingController extends ChangeNotifier {
   void followView() {
     if (_overview || _busy || camera.viewport.isEmpty) return;
     final center = camera.toWorld(camera.viewportCenter);
-    setActivePage(PageLayout.nearestPage(center.dy, _pages.length));
+    setActivePage(_stack.nearestPage(center.dy));
   }
 
   /// Yêu cầu cuộn (có hoạt ảnh) tới một trang — [PageScroller] thực hiện.
@@ -2026,7 +2117,7 @@ class DrawingController extends ChangeNotifier {
     if (_busy) return;
     _pages.add(PageDocument());
     _activePage = _pages.length - 1;
-    camera.pageCount = _pages.length;
+    _syncLayout(all: true);
     pageJump.value = PageJump(_activePage);
     _changed();
   }
@@ -2040,7 +2131,7 @@ class DrawingController extends ChangeNotifier {
     if (_activePage > index || _activePage >= _pages.length) {
       _activePage = math.max(0, _activePage - 1);
     }
-    camera.pageCount = _pages.length;
+    _syncLayout(all: true);
     _setSelected(null);
     _changed();
   }
@@ -2070,7 +2161,7 @@ class DrawingController extends ChangeNotifier {
       _relayoutTexts(p.elements);
     }
     _activePage = activePage.clamp(0, _pages.length - 1);
-    camera.pageCount = _pages.length;
+    _syncLayout(all: true);
     _changed();
   }
 
@@ -2140,8 +2231,33 @@ class DrawingController extends ChangeNotifier {
   void _notify() => notifyListeners();
 
   void _changed() {
+    _syncLayout();
     revision.value++;
     notifyListeners();
+  }
+
+  // ---------------------------------------------------- Chiều cao trang
+
+  PageStack _stack = PageStack.uniform(1);
+  final List<double> _heights = <double>[PageLayout.pageHeight];
+
+  /// Dải trang hiện tại: trang có nội dung lố mép dưới tự dài ra (xem
+  /// [PageGrowth]). Dùng thay [PageLayout.origin] / [PageLayout.pageAt]…
+  PageStack get layout => _stack;
+
+  /// Tính lại chiều cao trang đang chọn ([all]: mọi trang — sau khi mở
+  /// file / thêm / xóa trang) và báo camera nếu dải trang đổi.
+  void _syncLayout({bool all = false}) {
+    if (all || _heights.length != _pages.length) {
+      _heights
+        ..clear()
+        ..addAll([for (final p in _pages) PageGrowth.heightOf(p.elements)]);
+    } else {
+      _heights[_activePage] = PageGrowth.heightOf(_elements);
+    }
+    if (_stack.sameHeights(_heights)) return;
+    _stack = PageStack(_heights);
+    camera.pages = _stack;
   }
 
   @override

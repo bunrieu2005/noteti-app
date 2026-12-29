@@ -320,8 +320,12 @@ class PageThumbnailPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = size.width / PageLayout.pageWidth;
-    final rect = Offset.zero & size;
+    // Trang đã tự dài ra → thu nhỏ cho thấy trọn trang, căn giữa ngang.
+    final pageH = PageGrowth.heightOf(page.elements);
+    final scale =
+        math.min(size.width / PageLayout.pageWidth, size.height / pageH);
+    final w = PageLayout.pageWidth * scale;
+    final rect = Rect.fromLTWH((size.width - w) / 2, 0, w, pageH * scale);
     PageSheetPainter.paintPage(
       canvas,
       rect,
@@ -333,6 +337,7 @@ class PageThumbnailPainter extends CustomPainter {
     canvas
       ..save()
       ..clipRect(rect)
+      ..translate(rect.left, 0)
       ..scale(scale);
     ElementRenderer.paintAll(canvas, page.elements, palette,
         showIndices: showIndices);

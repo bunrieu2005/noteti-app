@@ -12,16 +12,17 @@ import 'retro_box.dart';
 /// Cột công cụ dọc bên trái: mỗi công cụ là một ô có viền, icon ở trên,
 /// nhãn ngắn ở dưới. Công cụ đang chọn tô nền màu nhấn.
 ///
-/// 3 nhóm: [Bút, Tẩy, Chữ, Lập trình] — [Đường, Hình học] — [Chọn, Kéo].
+/// 3 nhóm: [Bút, Tẩy, Chữ, Lập trình] — [Đường, Toán] — [Chọn, Kéo].
 /// - "Đường": menu nổi chọn kiểu (thẳng, nét đứt, mũi tên…); icon đổi
 ///   theo kiểu đang chọn.
-/// - "Hình học": thư viện — hình cơ bản kéo vẽ trực tiếp, mẫu chi tiết.
+/// - "Toán": bảng 2 nhánh Đại số (xác suất, đồ thị…) & Hình học (hình cơ
+///   bản kéo vẽ trực tiếp, mẫu chi tiết).
 class ToolColumn extends StatelessWidget {
   const ToolColumn({
     super.key,
     required this.controller,
     required this.files,
-    required this.onStampLibrary,
+    required this.onMathLibrary,
   });
 
   static const double cellWidth = 64;
@@ -29,8 +30,8 @@ class ToolColumn extends StatelessWidget {
 
   final DrawingController controller;
 
-  /// Mở Thư viện hình học (ô "Hình học").
-  final VoidCallback onStampLibrary;
+  /// Mở bảng "Toán" (Đại số & Hình học).
+  final VoidCallback onMathLibrary;
 
   /// Cho bảng Khối lập trình (chèn mô phỏng...).
   final FileActions files;
@@ -65,9 +66,9 @@ class ToolColumn extends StatelessWidget {
                 selected: controller.tool == DrawingTool.shape,
                 tooltip: controller.drawStamp != null &&
                         controller.tool == DrawingTool.shape
-                    ? 'Hình học (M) — đang vẽ: ${controller.drawStamp!.name}'
+                    ? 'Toán (M) — đang vẽ: ${controller.drawStamp!.name}'
                     : ToolSpec.of(DrawingTool.shape).tooltip,
-                onPressed: onStampLibrary,
+                onPressed: onMathLibrary,
               )),
               _GroupDivider(color: t.border),
               // Điều hướng.

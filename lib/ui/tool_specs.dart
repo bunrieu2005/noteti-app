@@ -30,7 +30,7 @@ class ToolSpec {
         DrawingTool.pen => Icon(Icons.edit, size: size),
         DrawingTool.eraser => EraserIcon(size: size),
         DrawingTool.line => LineStyleIcon(lineStyle, size: size),
-        DrawingTool.shape => Icon(Icons.category_outlined, size: size),
+        DrawingTool.shape => Icon(Icons.functions, size: size),
         DrawingTool.text => Icon(Icons.title, size: size),
         DrawingTool.code => Icon(Icons.code, size: size),
       };
@@ -49,9 +49,11 @@ class ToolSpec {
         'Khối code C / C++ / Python (K) — bấm để gõ, Ctrl+V dán code'),
     DrawingTool.line: ToolSpec(DrawingTool.line, 'Đường',
         'Đường (L) — thẳng, nét đứt, mũi tên (A)… · Shift: bắt góc 15°'),
-    DrawingTool.shape: ToolSpec(DrawingTool.shape, 'Hình học',
-        'Hình học (M) — hình cơ bản kéo vẽ trực tiếp, chóp, lăng trụ, '
-            'tọa độ, conic…'),
+    DrawingTool.shape: ToolSpec(
+        DrawingTool.shape,
+        'Toán',
+        'Toán (M) — Đại số: xác suất & tổ hợp, đồ thị, bảng biến thiên… · '
+            'Hình học: hình cơ bản kéo vẽ, chóp, lăng trụ, tọa độ…'),
     DrawingTool.hand:
         ToolSpec(DrawingTool.hand, 'Kéo', 'Kéo bảng (H, giữ Space)'),
   };
@@ -97,7 +99,7 @@ String toolHint(DrawingController c) {
       '${c.lineStyle.label}: kéo để vẽ, vẽ liên tiếp được nhiều nét · Giữ Shift '
           'bắt góc 0°, 30°, 45°, 60°, 90°… · Bấm lại nút Đường để đổi kiểu',
     DrawingTool.shape => c.drawStamp == null
-        ? 'Chọn hình trong bảng Hình học (M)'
+        ? 'Chọn hình trong bảng Toán → Hình học (M)'
         : '${c.drawStamp!.name}: kéo từ góc này sang góc kia để vẽ · Shift: '
             'tỉ lệ chuẩn · Bấm 1 cái: cỡ mặc định · Kéo tay nắm hình vừa vẽ để '
             'chỉnh',
@@ -153,8 +155,8 @@ class _LineStylePainter extends CustomPainter {
       final len = (end - start).distance;
       final dash = s * 0.16, gap = s * 0.1;
       for (var d = 0.0; d < len; d += dash + gap) {
-        canvas.drawLine(start + u * d,
-            start + u * math.min(d + dash, len), paint);
+        canvas.drawLine(
+            start + u * d, start + u * math.min(d + dash, len), paint);
       }
     } else {
       canvas.drawLine(start, end, paint);

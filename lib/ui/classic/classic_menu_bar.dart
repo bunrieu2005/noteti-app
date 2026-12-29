@@ -8,7 +8,7 @@ import '../../storage/file_actions.dart';
 import '../../storage/png_exporter.dart';
 import '../app_settings.dart';
 import '../sim_picker.dart';
-import '../stamp_picker.dart';
+import '../math_picker.dart';
 import '../theme/themes.dart';
 import '../zoom_indicator.dart';
 import 'retro_box.dart';
@@ -126,10 +126,10 @@ class ClassicMenuBar extends StatelessWidget {
                               shortcut: const SingleActivator(
                                   LogicalKeyboardKey.keyM),
                               onPressed: () async {
-                                await openStampLibrary(context, files);
+                                await openMathLibrary(context, files);
                                 onAction();
                               },
-                              child: const Text('Thư viện hình học…'),
+                              child: const Text('Toán: Đại số & Hình học…'),
                             ),
                             SubmenuButton(
                               leadingIcon:

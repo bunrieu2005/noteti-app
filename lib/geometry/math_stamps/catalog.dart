@@ -1,18 +1,25 @@
+import '../../algebra/algebra_catalog.dart';
 import 'analytic.dart';
 import 'basic.dart';
 import 'figure.dart';
 import 'plane.dart';
 import 'solids.dart';
 
-/// Các nhóm (tab) của thư viện hình học — "Hình cơ bản" đứng đầu.
+/// Các nhóm (tab) nhánh Hình học của bảng "Toán" — "Hình cơ bản" đứng đầu.
+///
+/// Tên enum không được lưu trong file (.noteti chỉ lưu id mẫu) nên đổi thứ
+/// tự / tên hiển thị thoải mái.
 enum StampGroup {
   /// Hình phẳng trơn không nhãn: chọn xong kéo vẽ trực tiếp trên trang.
   basic('Hình cơ bản'),
   pyramid('Chóp & Tứ diện'),
   prism('Lăng trụ & Hộp'),
   revolution('Khối tròn xoay'),
-  analytic('Tọa độ & Giải tích'),
-  plane('Phẳng & Conic');
+  plane('Phẳng & Conic'),
+
+  /// Trước là "Tọa độ & Giải tích"; phần Giải tích / Tập hợp / Xác suất đã
+  /// chuyển sang nhánh Đại số ([StampDef.algebra]).
+  analytic('Vectơ & Tọa độ');
 
   const StampGroup(this.title);
 
@@ -32,6 +39,8 @@ class StampDef {
     this.keywords = '',
     this.lockAspect = false,
     this.shiftAspect,
+    this.algebra,
+    this.hidden = false,
   });
 
   final String id;
@@ -52,12 +61,23 @@ class StampDef {
   /// vd chữ nhật → vuông, elip → tròn, tam giác cân → đều.
   final double? shiftAspect;
 
+  /// Mẫu tĩnh thuộc nhánh Đại số (hiện ở tab này thay cho [group]).
+  final AlgebraTab? algebra;
+
+  /// Đã có bản tương tác thay thế → ẩn khỏi bảng chọn / tìm kiếm, nhưng vẫn
+  /// giữ để file cũ có mẫu này mở ra bình thường.
+  final bool hidden;
+
+  /// Tên nhóm hiển thị (tab Đại số hoặc Hình học).
+  String get sectionTitle => algebra?.title ?? group.title;
+
   /// Mẫu kéo vẽ trực tiếp trên trang (thay vì chèn giữa màn hình).
   bool get drawable => group == StampGroup.basic;
 
   /// Tỉ lệ rộng / cao khi kéo vẽ: null = tự do.
-  double? dragAspect({required bool shift}) =>
-      lockAspect ? figure.aspect : (shift ? shiftAspect ?? figure.aspect : null);
+  double? dragAspect({required bool shift}) => lockAspect
+      ? figure.aspect
+      : (shift ? shiftAspect ?? figure.aspect : null);
   final StampFigure Function() _build;
 
   static final Map<String, StampFigure> _figures = <String, StampFigure>{};
@@ -79,8 +99,8 @@ abstract final class StampCatalog {
         basic: true, lockAspect: true, keywords: 'đường tròn'),
     StampDef('basic-ellipse', 'Hình elip', StampGroup.basic, basicEllipse,
         basic: true, shiftAspect: 1, keywords: 'ellipse bầu dục'),
-    StampDef('basic-triangle', 'Tam giác thường', StampGroup.basic,
-        basicTriangle,
+    StampDef(
+        'basic-triangle', 'Tam giác thường', StampGroup.basic, basicTriangle,
         basic: true),
     StampDef('basic-triangle-right', 'Tam giác vuông', StampGroup.basic,
         basicRightTriangle,
@@ -200,24 +220,38 @@ abstract final class StampCatalog {
         StampGroup.revolution, sphereSection,
         keywords: 'hình cầu đường tròn giao tuyến khoảng cách'),
 
-    // ----------------------------- Nhóm 4: Tọa độ, Lượng giác, Giải tích
+    // ------------- Nhóm Vectơ & Tọa độ (+ mẫu tĩnh đã chuyển sang Đại số)
     StampDef('numline-open', 'Trục số: khoảng (a; b)', StampGroup.analytic,
         numberLineOpen,
-        basic: true, keywords: 'bất phương trình nghiệm ngoặc tròn gạch bỏ'),
+        algebra: AlgebraTab.setsTrig,
+        basic: true,
+        keywords: 'bất phương trình nghiệm ngoặc tròn gạch bỏ'),
     StampDef('numline-closed', 'Trục số: đoạn [a; b]', StampGroup.analytic,
         numberLineClosed,
-        basic: true, keywords: 'bất phương trình nghiệm ngoặc vuông gạch bỏ'),
+        algebra: AlgebraTab.setsTrig,
+        basic: true,
+        keywords: 'bất phương trình nghiệm ngoặc vuông gạch bỏ'),
     StampDef('numline-halfopen', 'Trục số: nửa khoảng [a; b)',
         StampGroup.analytic, numberLineHalfOpen,
-        basic: true, keywords: 'bất phương trình nghiệm gạch bỏ'),
+        algebra: AlgebraTab.setsTrig,
+        basic: true,
+        keywords: 'bất phương trình nghiệm gạch bỏ'),
     StampDef('numline-ray', 'Trục số: nửa khoảng (−∞; a]', StampGroup.analytic,
         numberLineRay,
-        basic: true, keywords: 'bất phương trình nghiệm vô cực gạch bỏ'),
+        algebra: AlgebraTab.setsTrig,
+        basic: true,
+        keywords: 'bất phương trình nghiệm vô cực gạch bỏ'),
+    // Thay bằng Sơ đồ Venn tương tác (tab Xác suất & Tổ hợp).
     StampDef('venn2', 'Sơ đồ Venn 2 tập hợp A, B', StampGroup.analytic, venn2,
-        basic: true, keywords: 'tập hợp giao hợp xác suất biến cố'),
+        algebra: AlgebraTab.probability,
+        hidden: true,
+        basic: true,
+        keywords: 'tập hợp giao hợp xác suất biến cố'),
     StampDef(
         'sign-table', 'Bảng xét dấu x | f(x)', StampGroup.analytic, signTable,
-        basic: true, keywords: 'dấu nhị thức tam thức'),
+        algebra: AlgebraTab.functions,
+        basic: true,
+        keywords: 'dấu nhị thức tam thức'),
     StampDef(
         'axes-oxy', 'Hệ trục Oxy đơn giản', StampGroup.analytic, axesSimple,
         basic: true, keywords: 'tọa độ mặt phẳng'),
@@ -235,12 +269,17 @@ abstract final class StampCatalog {
         keywords: 'tọa độ không gian 3D'),
     StampDef(
         'trig-circle', 'Đường tròn lượng giác', StampGroup.analytic, trigCircle,
+        algebra: AlgebraTab.setsTrig,
         keywords: 'cos sin góc đặc biệt pi radian'),
     StampDef('variation-table', "Bảng biến thiên x | y' | y",
         StampGroup.analytic, variationTable,
+        algebra: AlgebraTab.functions,
         keywords: 'cực đại cực tiểu đạo hàm đồng biến nghịch biến'),
+    // Thay bằng Sơ đồ cây xác suất & Bayes tương tác.
     StampDef(
         'prob-tree', 'Sơ đồ cây xác suất', StampGroup.analytic, probabilityTree,
+        algebra: AlgebraTab.probability,
+        hidden: true,
         keywords: 'biến cố nhánh xác suất có điều kiện'),
 
     // ----------------------------------------- Nhóm 5: Phẳng & Conic
@@ -315,10 +354,21 @@ abstract final class StampCatalog {
 
   static StampDef? byId(String id) => _byId[id];
 
-  /// Mẫu của [group]: hình cơ bản trước, giữ thứ tự khai báo.
-  static List<StampDef> inGroup(StampGroup group) => [
-        ...all.where((d) => d.group == group && d.basic),
-        ...all.where((d) => d.group == group && !d.basic),
+  /// Mẫu hiện trong bảng chọn (bỏ mẫu ẩn).
+  static Iterable<StampDef> get visible => all.where((d) => !d.hidden);
+
+  /// Mẫu của tab Hình học [group] (trừ mẫu đã chuyển sang Đại số): hình cơ
+  /// bản trước, giữ thứ tự khai báo.
+  static List<StampDef> inGroup(StampGroup group) {
+    final defs =
+        visible.where((d) => d.group == group && d.algebra == null).toList();
+    return [...defs.where((d) => d.basic), ...defs.where((d) => !d.basic)];
+  }
+
+  /// Mẫu tĩnh của tab Đại số [tab].
+  static List<StampDef> inAlgebra(AlgebraTab tab) => [
+        for (final d in visible)
+          if (d.algebra == tab) d
       ];
 
   /// Lọc theo tên / từ khóa / tên nhóm / "cơ bản" — mọi từ trong [query]
@@ -329,15 +379,16 @@ abstract final class StampCatalog {
   static List<StampDef> search(String query) {
     final words = query.toLowerCase().split(RegExp(r'\s+'))
       ..removeWhere((w) => w.isEmpty);
-    if (words.isEmpty) return all;
+    if (words.isEmpty) return visible.toList();
     return [
-      for (final d in all)
+      for (final d in visible)
         if (words.every((w) => _matches(d, w))) d,
     ];
   }
 
   static bool _matches(StampDef d, String word) {
-    final hay = '${d.name} ${d.keywords} ${d.group.title} '
+    final hay = '${d.name} ${d.keywords} ${d.sectionTitle} '
+            '${d.algebra == null ? 'hình học' : 'đại số'} '
             '${d.basic ? 'cơ bản' : 'chi tiết'}'
         .toLowerCase();
     if (hay.contains(word)) return true;

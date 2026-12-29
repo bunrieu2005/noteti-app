@@ -4,6 +4,7 @@ import 'package:flutter/painting.dart';
 
 import '../geometry/shape_geometry.dart';
 import '../geometry/smoothing.dart';
+import '../models/algebra/algebra_element.dart';
 import '../models/array_element.dart';
 import '../models/code_block.dart';
 import '../models/element.dart';
@@ -15,6 +16,7 @@ import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
 import '../ui/board_theme.dart';
+import 'algebra_renderer.dart';
 import 'code_block_renderer.dart';
 import 'image_cache.dart';
 import 'page_layout.dart';
@@ -116,11 +118,20 @@ abstract final class ElementRenderer {
             hiddenCell: i == cellArrayIndex ? hiddenCell : null);
       }
     }
+    // Đối tượng Đại số: dưới lớp bút (ghi chú tay đè lên được).
+    for (var i = 0; i < elements.length; i++) {
+      final e = elements[i];
+      if (e is AlgebraElement) {
+        AlgebraRenderer.paint(canvas, e, palette,
+            hiddenSlot: i == cellArrayIndex ? hiddenCell : null);
+      }
+    }
     for (var i = 0; i < elements.length; i++) {
       final e = elements[i];
       if (e is ImageElement ||
           e is CodeBlockElement ||
           e is SimElement ||
+          e is AlgebraElement ||
           i == hiddenIndex) {
         continue;
       }
@@ -187,6 +198,10 @@ abstract final class ElementRenderer {
     }
     if (e is SimElement) {
       SimRenderer.paint(canvas, e, palette.sim);
+      return;
+    }
+    if (e is AlgebraElement) {
+      AlgebraRenderer.paint(canvas, e, palette);
       return;
     }
     final color = palette.ink(e.color);

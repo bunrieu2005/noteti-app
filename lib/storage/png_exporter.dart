@@ -38,7 +38,9 @@ abstract final class PngExporter {
     required bool showIndices,
     ExportArea area = ExportArea.page,
   }) async {
-    const pageRect = PageLayout.localPageRect;
+    // Trang đã tự dài ra (nội dung lố mép dưới) → xuất cả phần dài thêm.
+    final pageRect = Rect.fromLTWH(
+        0, 0, PageLayout.pageWidth, PageGrowth.heightOf(elements));
     final Rect region;
     if (area == ExportArea.content) {
       final content = contentBounds(elements);

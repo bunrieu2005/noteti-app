@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../models/algebra/algebra_element.dart';
 import '../models/array_element.dart';
 import '../models/code_block.dart';
 import '../models/element.dart';
@@ -89,6 +90,10 @@ CanvasElement transformElement(
       height: e.height * scale,
       strokeWidth: e.strokeWidth * scale,
     );
+  }
+  if (e is AlgebraElement) {
+    // Bố cục / cỡ chữ tính theo khung nên co khung là đủ.
+    return e.withFrame(x(e.x), y(e.y), e.width * scale, e.height * scale);
   }
   if (e is ImageElement) {
     return e.copyWith(

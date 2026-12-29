@@ -63,22 +63,23 @@ class PagesLayer extends StatelessWidget {
     // Kích thước tính thẳng từ tỉ lệ (không trừ 2 tọa độ màn hình) để giống
     // hệt nhau giữa các khung hình → cuộn không làm ô đổi kích thước / vẽ lại.
     final width = PageLayout.pageWidth * cam.scale;
-    final height = PageLayout.pageHeight * cam.scale;
+    final layout = controller.layout;
     final pages = controller.pages;
     final active = controller.activePageIndex;
 
     return Stack(
       clipBehavior: Clip.hardEdge,
       children: [
-        for (final i in PageLayout.visiblePages(area, pages.length))
-          _positioned(
-            pages[i],
-            cam.toScreen(PageLayout.origin(i)),
-            width,
-            height,
-            bleed,
-            isActive: i == active,
-          ),
+        for (final i in layout.visiblePages(area))
+          if (i < pages.length)
+            _positioned(
+              pages[i],
+              cam.toScreen(layout.origin(i)),
+              width,
+              layout.height(i) * cam.scale,
+              bleed,
+              isActive: i == active,
+            ),
       ],
     );
   }
