@@ -133,12 +133,14 @@ class Wardrobe {
       lashes: true,
       prop: Prop.none,
     ),
-    poses: [Pose.stand, Pose.tilt, Pose.chin],
+    poses: [Pose.stand, Pose.wave, Pose.stroll],
     hairFronts: [
       HairFront.thin,
       HairFront.airy,
       HairFront.bob,
       HairFront.hime,
+      HairFront.shag,
+      HairFront.sideLocks,
     ],
     hairBacks: [
       HairBack.bob,
@@ -163,11 +165,15 @@ class Wardrobe {
       Top.raglan,
       Top.graphicTee,
       Top.layerTop,
+      Top.chunkyKnit,
+      Top.puffer,
+      Top.layeredVest,
     ],
     bottoms: [
       Bottom.skirt,
       Bottom.aLine,
       Bottom.tieredSkirt,
+      Bottom.floralMidi,
       Bottom.flare,
       Bottom.widePants,
       Bottom.shorts,
@@ -203,9 +209,13 @@ class Wardrobe {
       Accessory.hoops,
       Accessory.necklace,
       Accessory.earphones,
+      Accessory.headphones,
+      Accessory.scarf,
+      Accessory.plaidScarf,
       Accessory.legWarmers,
       Accessory.backpack,
       Accessory.denimBag,
+      Accessory.miniBag,
     ],
     props: [
       Prop.none,
@@ -214,6 +224,7 @@ class Wardrobe {
       Prop.tote,
       Prop.shoppingBag,
       Prop.plush,
+      Prop.phone,
       Prop.memeBoard,
     ],
     outfits: [
@@ -242,6 +253,14 @@ class Wardrobe {
       (Top.graphicTee, 0xFFFFFFFF, Bottom.tieredSkirt, 0xFF2E2D33),
       (Top.layerTop, 0xFF8DB4E8, Bottom.flare, 0xFF2E2D33),
       (Top.layerTop, 0xFFF6C6C0, Bottom.tieredSkirt, 0xFF4A4A52),
+      // Dạo phố mùa lạnh.
+      (Top.chunkyKnit, 0xFF6E6B45, Bottom.floralMidi, 0xFFE8D6BE),
+      (Top.chunkyKnit, 0xFFF6C6C0, Bottom.floralMidi, 0xFFFFFFFF),
+      (Top.tee, 0xFFFFFFFF, Bottom.floralMidi, 0xFFBFE3C8),
+      (Top.puffer, 0xFF9A9BA3, Bottom.shorts, 0xFF2E2D33),
+      (Top.puffer, 0xFFF6C6C0, Bottom.skirt, 0xFF4A4A52),
+      (Top.layeredVest, 0xFF2E2D33, Bottom.flare, 0xFF5C6F94),
+      (Top.layeredVest, 0xFF8A6E5A, Bottom.skirt, 0xFFE8D6BE),
     ],
     hasLashes: true,
   );
@@ -293,7 +312,10 @@ class Wardrobe {
   /// Đạo cụ cầm được mà không phá dáng [pose].
   static bool fitsPose(Prop p, Pose pose) => switch (pose) {
         Pose.stand || Pose.tilt => true,
-        Pose.pocket => p != Prop.notebook && !CharacterRig.twoHanded(p),
+        Pose.pocket ||
+        Pose.wave ||
+        Pose.stroll =>
+          p != Prop.notebook && !CharacterRig.twoHanded(p),
         Pose.hold =>
           p != Prop.none && p != Prop.notebook && !CharacterRig.twoHanded(p),
         Pose.chin => !CharacterRig.twoHanded(p),

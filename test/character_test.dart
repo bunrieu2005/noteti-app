@@ -11,6 +11,7 @@ import 'package:noteti/canvas/character_painter.dart';
 import 'package:noteti/canvas/drawing_canvas.dart';
 import 'package:noteti/canvas/drawing_controller.dart';
 import 'package:noteti/character/character_gate.dart';
+import 'package:noteti/character/character_geometry.dart';
 import 'package:noteti/character/character_presets.dart';
 import 'package:noteti/character/character_rig.dart';
 import 'package:noteti/character/character_spec.dart';
@@ -21,6 +22,7 @@ import 'package:noteti/geometry/algebra_layout.dart';
 import 'package:noteti/main.dart';
 import 'package:noteti/models/character_element.dart';
 import 'package:noteti/models/page_document.dart';
+import 'package:noteti/models/text_node.dart';
 import 'package:noteti/storage/algebra_codec.dart';
 import 'package:noteti/storage/document_codec.dart';
 import 'package:noteti/ui/character/character_corner.dart';
@@ -112,12 +114,21 @@ void main() {
       expect(s.accessories, {Accessory.headphones, Accessory.sunglasses});
     });
 
-    test('Túi đeo: ba lô và túi chéo thay nhau', () {
+    test('Túi đeo thay nhau, khăn quàng thay nhau', () {
       final s = const CharacterSpec()
           .toggleAccessory(Accessory.legWarmers)
           .toggleAccessory(Accessory.backpack)
           .toggleAccessory(Accessory.denimBag);
       expect(s.accessories, {Accessory.legWarmers, Accessory.denimBag});
+      final scarf = s
+          .toggleAccessory(Accessory.scarf)
+          .toggleAccessory(Accessory.plaidScarf)
+          .toggleAccessory(Accessory.miniBag);
+      expect(scarf.accessories, {
+        Accessory.legWarmers,
+        Accessory.plaidScarf,
+        Accessory.miniBag,
+      });
     });
 
     test('File cũ chưa có màu phụ kiện: kẹp vàng, nơ hồng', () {
@@ -295,6 +306,32 @@ void main() {
         }
       }
     });
+
+    test('Khớp tay: mọi dáng × áo × đạo cụ đều vẽ được', () {
+      for (final g in Gender.values) {
+        for (final pose in Pose.values) {
+          for (final top in Top.values) {
+            for (final prop in [Prop.none, Prop.tote, Prop.notebook]) {
+              _paintSmoke(CharacterSpec(
+                  gender: g, pose: pose, top: top, prop: prop, sticker: true));
+            }
+          }
+        }
+      }
+    });
+
+    test('Điểm neo vai đối xứng ở mọi dáng và áo', () {
+      for (final g in Gender.values) {
+        for (final pose in Pose.values) {
+          for (final top in Top.values) {
+            final r =
+                CharacterRig.of(CharacterSpec(gender: g, pose: pose, top: top));
+            expect(r.left.shoulder.$1 + r.right.shoulder.$1, 100);
+            expect(r.left.shoulder.$2, r.right.shoulder.$2);
+          }
+        }
+      }
+    });
   });
 
   group('CharacterElement', () {
@@ -379,6 +416,72 @@ void main() {
       expect((c.elements.single as CharacterElement).width, after.width);
     });
 
+    test('Bong bóng giãn theo chữ, có giới hạn; nhân vật đứng yên', () {
+      const long = 'Hôm nay lớp mình học phương trình bậc hai nhé các bạn, '
+          'nhớ mang theo máy tính, thước kẻ và làm hết bài tập về nhà nha!';
+      for (final right in [true, false]) {
+        final c = DrawingController();
+        var e = CharacterElement.create(const CharacterSpec(), x: 500, y: 400)
+            .withBubble('');
+        if (!right) e = e.toggleBubbleSide();
+        c.insertAlgebra(e);
+        e = c.elements.single as CharacterElement;
+        c.startAlgebraSlotEdit(0, CharacterElement.bubbleSlot);
+        CharacterElement now() => c.elements.single as CharacterElement;
+        void still() {
+          expect(now().characterX, closeTo(e.characterX, 1e-6));
+          expect(now().characterWidth, closeTo(e.characterWidth, 1e-6));
+          expect(now().characterHeight, closeTo(e.characterHeight, 1e-6));
+          expect(now().bottom, closeTo(e.bottom, 1e-6));
+        }
+
+        c.textInput.text = 'Hi';
+        expect(now().bubbleWidth, e.bubbleWidth);
+        c.textInput.text = long;
+        expect(now().bubbleWidth, greaterThan(e.bubbleWidth));
+        still();
+        c.textInput.text = long * 4;
+        expect(now().bubbleWidth, CharacterGeometry.bubbleMaxWidth);
+        expect(now().bubbleHeight, CharacterGeometry.bubbleMaxHeight);
+        still();
+        // Bong bóng nằm trọn trong khung.
+        final b = CharacterLayout(now()).bubble;
+        expect(b.x, greaterThanOrEqualTo(now().x - 1e-6));
+        expect(b.right, lessThanOrEqualTo(now().right + 1e-6));
+        // Xóa bớt chữ → co lại.
+        c.textInput.text = 'Hi';
+        expect(now().bubbleWidth, e.bubbleWidth);
+
+        // Đổi kiểu chữ khi đang gõ; cả lượt gõ = 1 bước Undo.
+        c.textInput.text = long;
+        c.textFont = TextFont.mono;
+        expect(c.isEditingText, isTrue);
+        expect(c.textFont, TextFont.mono);
+        c.commitTextEdit();
+        expect((now().bubble, now().bubbleFont), (long, TextFont.mono));
+        expect(c.textFont, TextFont.sans);
+        final saved = decodeAlgebra(jsonDecode(jsonEncode(encodeAlgebra(now())))
+            as Map<String, Object?>) as CharacterElement;
+        expect(saved.bubbleFont, TextFont.mono);
+        expect(saved.bubbleWidth, now().bubbleWidth);
+        expect(saved.characterX, closeTo(now().characterX, 0.1));
+        c.undo();
+        expect(identical(now(), e), isTrue);
+        c.dispose();
+      }
+    });
+
+    test('Bong bóng: file cũ thiếu cỡ / kiểu chữ → như trước', () {
+      final e = CharacterElement.create(_female, width: 200).withBubble('Hi');
+      final m = encodeAlgebra(e)
+        ..remove('bubbleSize')
+        ..remove('bubbleFont');
+      final old = decodeAlgebra(m) as CharacterElement;
+      expect(old.bubbleFont, TextFont.hand);
+      expect(old.characterHeight, closeTo(230, 0.1));
+      expect(old.characterWidth, closeTo(200, 0.1));
+    });
+
     test('Vẽ qua AlgebraRenderer (có bong bóng, ẩn ô đang sửa)', () {
       final e = CharacterElement.create(_female).withBubble('Hello');
       for (final hidden in [null, 0, 1]) {
@@ -446,7 +549,20 @@ void main() {
       await tester.pump();
       expect((c.elements.single as CharacterElement).hasBubble, isTrue);
       expect(c.isEditingText, isTrue);
-      c.commitTextEdit();
+      // Gõ → khung giãn; bấm nút kiểu chữ không làm ô gõ bị đóng.
+      final before = (c.elements.single as CharacterElement).width;
+      await tester.enterText(
+          find.byType(EditableText).last, 'Xin chào cả lớp, học bài mới nhé!');
+      await tester.pump();
+      expect(
+          (c.elements.single as CharacterElement).width, greaterThan(before));
+      await tester.tap(find.text('Mono').first);
+      await tester.pump();
+      expect(c.isEditingText, isTrue);
+      expect((c.elements.single as CharacterElement).bubbleFont, TextFont.mono);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(c.isEditingText, isFalse);
       await tester.pump();
 
       // Sửa nhân vật → chọn biểu cảm trong bảng áp thẳng lên trang.
@@ -496,9 +612,11 @@ void main() {
       expect(now(), Wardrobe.female.base);
       // Dáng, mi mắt chỉ có bên Nữ; dáng Nam không hiện.
       expect(find.byTooltip('Đút túi ngầu'), findsNothing);
-      await tester.tap(find.byTooltip('Nghiêng nhẹ'));
+      await tester.tap(find.byTooltip('Nghiêng người vẫy tay'));
       await tester.pump();
-      expect(now().pose, Pose.tilt);
+      expect(now().pose, Pose.wave);
+      expect(find.byTooltip('Đút túi bước nhẹ'), findsOneWidget);
+      expect(find.byTooltip('Chống cằm'), findsNothing);
       await tester.tap(find.text('Mặt'));
       await tester.pump();
       expect(find.text('Mi mắt'), findsOneWidget);
@@ -506,7 +624,7 @@ void main() {
       await tester.pump();
       expect(now(), random);
       expect(find.text('Mi mắt'), findsNothing);
-      expect(find.byTooltip('Nghiêng nhẹ'), findsNothing);
+      expect(find.byTooltip('Nghiêng người vẫy tay'), findsNothing);
       await tester.tap(find.byTooltip('Đút túi ngầu'));
       await tester.pump();
       expect(now().pose, Pose.pocket);
@@ -514,24 +632,24 @@ void main() {
       await tester.pump();
       expect(now(), Wardrobe.male.base);
 
-      // Kéo khung xem trước thả vào ô góc bảng → không chèn thêm lên trang.
-      final zone = find.byKey(const ValueKey(CornerPosition.topLeft));
-      expect(zone, findsNothing);
-      final toCorner = await tester.startGesture(
+      // Không còn ô thả ở góc; thả sát góc bảng vẫn chèn lên trang, cỡ nhỏ.
+      final again = await tester.startGesture(
           tester.getCenter(find.byType(CharacterDraggable).first));
-      await toCorner.moveTo(const Offset(700, 420));
+      await again.moveTo(const Offset(700, 420));
       await tester.pump();
-      await toCorner.moveTo(tester.getCenter(zone));
+      expect(find.text('Góc bảng'), findsNothing);
+      await again.moveTo(const Offset(150, 620));
       await tester.pump();
-      await toCorner.up();
+      await again.up();
       await tester.pump();
-      expect(zone, findsNothing);
-      expect(c.elements, hasLength(1));
+      expect(c.elements, hasLength(2));
+      expect((c.elements.last as CharacterElement).width,
+          CharacterElement.defaultWidth);
       expect(
           find.descendant(
               of: find.byType(CharacterCorner),
               matching: find.byType(CharacterView)),
-          findsOneWidget);
+          findsNothing);
       await tester.tap(find.text('Đưa lên góc'));
       await tester.pump();
       final corner = find.byType(CharacterCorner);

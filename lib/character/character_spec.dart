@@ -66,6 +66,10 @@ enum Pose implements CharacterItem {
   stand('stand', 'Đứng thẳng'),
   pocket('pocket', 'Đút túi ngầu'),
   hold('hold', 'Giơ bút / thước'),
+  wave('wave', 'Nghiêng người vẫy tay'),
+  stroll('stroll', 'Đút túi bước nhẹ'),
+
+  // Không còn trong bảng chọn — giữ để file cũ vẫn vẽ đúng.
   tilt('tilt', 'Nghiêng nhẹ'),
   chin('chin', 'Chống cằm');
 
@@ -94,7 +98,9 @@ enum HairFront implements CharacterItem {
   bob('bob', 'Mái bằng'),
   hime('hime', 'Mái hime'),
   wolfcut('wolfcut', 'Mullet / wolfcut'),
-  curly('curly', 'Xoăn xù');
+  curly('curly', 'Xoăn xù'),
+  shag('shag', 'Bob mái lòa xòa'),
+  sideLocks('side-locks', 'Mái thưa mai dài');
 
   const HairFront(this.id, this.label);
   @override
@@ -172,7 +178,10 @@ enum Top implements CharacterItem {
   knitVest('knit-vest', 'Gile len'),
   raglan('raglan', 'Raglan tay chấm bi'),
   graphicTee('graphic-tee', 'Áo thun in hình'),
-  layerTop('layer-top', 'Áo layer Y2K');
+  layerTop('layer-top', 'Áo layer Y2K'),
+  chunkyKnit('chunky-knit', 'Cardigan len thô'),
+  puffer('puffer', 'Áo phao'),
+  layeredVest('layered-vest', 'Gile + sơ mi sọc');
 
   const Top(this.id, this.label, [this.tier = ItemTier.free]);
   @override
@@ -183,6 +192,14 @@ enum Top implements CharacterItem {
   final ItemTier tier;
   @override
   String get group => 'top';
+
+  /// Áo dáng rộng (thân và vai áo xòe hơn người).
+  bool get isBoxy =>
+      this == cardiganWide ||
+      this == hoodieBox ||
+      this == shortCoat ||
+      this == chunkyKnit ||
+      this == puffer;
 }
 
 enum Bottom implements CharacterItem {
@@ -194,7 +211,8 @@ enum Bottom implements CharacterItem {
   aLine('a-line', 'Váy chữ A'),
   flare('flare', 'Jean ống loe'),
   denimShorts('denim-shorts', 'Short jean tua'),
-  tieredSkirt('tiered-skirt', 'Váy tầng bèo');
+  tieredSkirt('tiered-skirt', 'Váy tầng bèo'),
+  floralMidi('floral-midi', 'Váy hoa dài');
 
   const Bottom(this.id, this.label);
   @override
@@ -292,7 +310,9 @@ enum Accessory implements CharacterItem {
   necklace('necklace', 'Vòng cổ hạt'),
   hoops('hoops', 'Khuyên tròn'),
   backpack('backpack', 'Ba lô'),
-  denimBag('denim-bag', 'Túi chéo gắn đuôi bông');
+  denimBag('denim-bag', 'Túi chéo gắn đuôi bông'),
+  miniBag('mini-bag', 'Túi đeo chéo nhỏ'),
+  plaidScarf('plaid-scarf', 'Khăn kẻ caro');
 
   const Accessory(this.id, this.label);
   @override
@@ -309,11 +329,14 @@ enum Accessory implements CharacterItem {
       this == glasses || this == thinGlasses || this == sunglasses;
 
   /// Túi đeo — mỗi lúc chỉ đeo một.
-  bool get isBag => this == backpack || this == denimBag;
+  bool get isBag => this == backpack || this == denimBag || this == miniBag;
+
+  /// Khăn quàng — mỗi lúc chỉ quàng một.
+  bool get isScarf => this == scarf || this == plaidScarf;
 
   /// Đeo trên thân (thẻ hình phải chụp phần thân thay vì đầu).
   bool get isBodyWorn =>
-      isBag || this == scarf || this == necklace || this == earphones;
+      isBag || isScarf || this == necklace || this == earphones;
 
   /// Đổi màu theo [CharacterSpec.accessoryColor] (tất len theo màu tất).
   bool get isTintable => !isEyewear && this != legWarmers;
@@ -330,7 +353,8 @@ enum Prop implements CharacterItem {
   highlighter('highlighter', 'Bút highlight'),
   tote('tote', 'Túi tote'),
   shoppingBag('shopping-bag', 'Túi giấy vàng'),
-  plush('plush', 'Thú bông hồng');
+  plush('plush', 'Thú bông hồng'),
+  phone('phone', 'Điện thoại');
 
   const Prop(this.id, this.label, [this.tier = ItemTier.free]);
   @override
@@ -358,6 +382,8 @@ const List<int> clothColors = [
   0xFFB8505A, // đỏ
   0xFFE8D6BE, // be
   0xFF5E8A70, // xanh rêu
+  0xFF6E6B45, // ô liu
+  0xFF9A9BA3, // ghi
 ];
 
 /// Màu phụ kiện (nơ, băng đô, kẹp, tai nghe).
@@ -532,6 +558,7 @@ class CharacterSpec {
     if (!s.remove(a)) {
       if (a.isEyewear) s.removeWhere((x) => x.isEyewear);
       if (a.isBag) s.removeWhere((x) => x.isBag);
+      if (a.isScarf) s.removeWhere((x) => x.isScarf);
       s.add(a);
     }
     return copyWith(accessories: s);

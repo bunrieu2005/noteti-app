@@ -1,7 +1,6 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 
-import '../../character/character_spec.dart';
 import '../../character/corner_character.dart';
 import '../../storage/file_actions.dart';
 import '../app_settings.dart';
@@ -148,10 +147,11 @@ class _CharacterCornerState extends State<CharacterCorner> {
         children: [
           if (!pos.isTop) _fade(buttons),
           Tooltip(
-            message: 'Kéo thả vào trang để chèn · thả vào góc khác để dời',
+            message: 'Kéo thả vào trang để chèn',
             waitDuration: const Duration(milliseconds: 800),
             child: CharacterDraggable(
               spec: corner.spec,
+              files: widget.files,
               child:
                   CharacterView(spec, width: size.width, height: size.height),
             ),
@@ -178,70 +178,4 @@ class _CharacterCornerState extends State<CharacterCorner> {
           child: Icon(icon, size: 14),
         ),
       );
-}
-
-/// 4 ô thả ở góc bảng, chỉ hiện khi đang kéo một nhân vật: thả vào → nhân
-/// vật trang trí góc đó.
-class CharacterCornerTargets extends StatelessWidget {
-  const CharacterCornerTargets(
-      {super.key,
-      required this.settings,
-      required this.files,
-      required this.boardWidth});
-
-  final AppSettings settings;
-  final FileActions files;
-  final double boardWidth;
-
-  static const Color _berry = Color(0xFFF07F96);
-
-  void _drop(CharacterSpec spec, CornerPosition pos) {
-    settings.corner =
-        CornerCharacter(spec: spec.copyWith(flip: false), position: pos);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge(
-          [CharacterDraggable.dragging, files.characterStudio]),
-      builder: (context, _) {
-        if (!CharacterDraggable.dragging.value) return const SizedBox.shrink();
-        const m = CharacterCorner.margin;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(m.left, m.top,
-              CharacterCorner.rightInset(files, boardWidth), m.bottom),
-          child: Stack(
-            children: [
-              for (final pos in CornerPosition.values)
-                Align(
-                  alignment: Alignment(pos.isLeft ? -1 : 1, pos.isTop ? -1 : 1),
-                  child: DragTarget<CharacterSpec>(
-                    onAcceptWithDetails: (d) => _drop(d.data, pos),
-                    builder: (context, hover, _) => Container(
-                      key: ValueKey(pos),
-                      width: 84,
-                      height: 84,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _berry.withValues(
-                            alpha: hover.isEmpty ? 0.12 : 0.35),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                            color: _berry, width: hover.isEmpty ? 1.5 : 3),
-                      ),
-                      child: const Text('Góc bảng',
-                          style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFFB8505A))),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
 }

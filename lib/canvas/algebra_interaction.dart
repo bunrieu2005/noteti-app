@@ -78,6 +78,81 @@ extension AlgebraInteraction on DrawingController {
       boxWidth: s.box.w,
       boxHeight: s.box.h,
     );
+    if (e is CharacterElement && slot == CharacterElement.bubbleSlot) {
+      _bubbleOriginal = e;
+      textInput.addListener(_onBubbleTyping);
+      _layoutBubble(e.bubbleFont);
+    }
+    _syncSelection();
+    _notify();
+  }
+
+  // ----- Bong bóng thoại
+
+  void _onBubbleTyping() {
+    final s = textEdit.value;
+    final i = s?.algebraIndex;
+    if (s == null || i == null || !s.isBubble || i >= _elements.length) return;
+    final e = _elements[i];
+    // Chỉ dời con trỏ / bôi đen → không đo lại.
+    if (e is CharacterElement && e.bubble != textInput.text) {
+      _layoutBubble(s.font);
+    }
+  }
+
+  /// Giãn bong bóng theo chữ đang gõ với kiểu [font]; ô nhập đi theo khung.
+  void _layoutBubble(TextFont font) {
+    final s = textEdit.value;
+    final index = s?.algebraIndex;
+    final original = _bubbleOriginal;
+    if (s == null || index == null || original == null) return;
+    final text = textInput.text;
+    // Chưa đổi gì → giữ nguyên cỡ đã lưu.
+    final next = text == original.bubble && font == original.bubbleFont
+        ? original
+        : _fitBubble(original, text, font);
+    _elements[index] = next;
+    final box = CharacterLayout(next).bubbleText;
+    textEdit.value = TextEditSession(
+      id: s.id,
+      x: box.x,
+      y: box.y,
+      fontSize: CharacterRenderer.bubbleTextSize(next),
+      color: s.color,
+      algebraIndex: index,
+      cell: s.cell,
+      boxWidth: box.w,
+      boxHeight: box.h,
+      font: font,
+      isBubble: true,
+    );
+    revision.value++;
+    _notify();
+  }
+
+  static CharacterElement _fitBubble(
+          CharacterElement e, String text, TextFont font) =>
+      fitToPage(CharacterRenderer.fitBubble(e, text, font,
+              PageLayout.pageWidth - 2 * SimInteraction.pageMargin))
+          as CharacterElement;
+
+  /// Ngừng theo dõi ô gõ; trả về nhân vật trước khi gõ.
+  CharacterElement? _endBubbleEdit() {
+    final original = _bubbleOriginal;
+    _bubbleOriginal = null;
+    textInput.removeListener(_onBubbleTyping);
+    return original;
+  }
+
+  void _commitBubble(
+      int index, CharacterElement original, TextFont font, String text) {
+    _elements[index] = original;
+    revision.value++;
+    if (text != original.bubble || font != original.bubbleFont) {
+      _execute(UpdateElementCommand(
+          index, original, _fitBubble(original, text, font)));
+    }
+    _setSelected(index);
     _syncSelection();
     _notify();
   }

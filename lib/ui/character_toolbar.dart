@@ -19,7 +19,7 @@ List<Widget> _characterButtons(BuildContext context, DrawingController c,
     const _Divider(),
     _Toggle(
       label: 'Bong bóng',
-      tooltip: 'Bật / tắt bong bóng thoại ngắn (bấm đúp bong bóng để sửa chữ)',
+      tooltip: 'Bật / tắt bong bóng thoại (bấm đúp để sửa chữ, đổi kiểu chữ)',
       value: e.hasBubble,
       onPressed: () {
         if (e.hasBubble) {

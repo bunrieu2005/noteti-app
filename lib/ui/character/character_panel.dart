@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import '../../canvas/character_assets.dart';
 import '../../canvas/character_painter.dart';
 import '../../character/character_gate.dart';
+import '../../character/character_geometry.dart';
 import '../../character/character_spec.dart';
 import '../../character/character_studio.dart';
 import '../../character/wardrobe.dart';
+import '../../models/character_element.dart';
 import '../../storage/file_actions.dart';
 import '../classic/retro_box.dart';
 import '../theme/noteti_theme.dart';
@@ -48,15 +50,27 @@ class _CharacterViewPainter extends CustomPainter {
 /// Ô nhân vật kéo được: thả lên trang → chèn đúng chỗ thả.
 class CharacterDraggable extends StatelessWidget {
   const CharacterDraggable(
-      {super.key, required this.spec, required this.child});
+      {super.key,
+      required this.spec,
+      required this.files,
+      required this.child});
 
   final CharacterSpec spec;
+  final FileActions files;
   final Widget child;
 
-  /// Đang kéo một nhân vật (để hiện ô thả ở 4 góc bảng).
-  static final ValueNotifier<bool> dragging = ValueNotifier<bool>(false);
-
-  static const Size feedbackSize = Size(110, 126.5);
+  /// Hình đang kéo to đúng bằng cỡ sẽ nằm trên trang ở mức zoom hiện tại.
+  Widget _feedback() {
+    final w = CharacterElement.defaultWidth * files.controller.camera.scale;
+    final h = w * CharacterGeometry.height / CharacterGeometry.width;
+    return Transform.translate(
+      offset: Offset(-w / 2, -h / 2),
+      child: Opacity(
+        opacity: 0.85,
+        child: CharacterView(spec, width: w, height: h),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -64,17 +78,7 @@ class CharacterDraggable extends StatelessWidget {
       data: spec,
       // Tâm hình nằm dưới con trỏ; điểm thả = vị trí con trỏ.
       dragAnchorStrategy: pointerDragAnchorStrategy,
-      onDragStarted: () => dragging.value = true,
-      onDragCompleted: () => dragging.value = false,
-      onDraggableCanceled: (_, __) => dragging.value = false,
-      feedback: Transform.translate(
-        offset: Offset(-feedbackSize.width / 2, -feedbackSize.height / 2),
-        child: Opacity(
-          opacity: 0.85,
-          child: CharacterView(spec,
-              width: feedbackSize.width, height: feedbackSize.height),
-        ),
-      ),
+      feedback: Builder(builder: (_) => _feedback()),
       childWhenDragging: Opacity(opacity: 0.4, child: child),
       child: MouseRegion(cursor: SystemMouseCursors.grab, child: child),
     );
@@ -197,7 +201,7 @@ class _CharacterPanelState extends State<CharacterPanel> {
     );
   }
 
-  /// Phần đầu cố định: khung xem trước lớn (kéo thả vào trang / góc bảng) +
+  /// Phần đầu cố định: khung xem trước lớn (kéo thả vào trang) +
   /// 2 ô Nam, Nữ + "Gợi ý set", dưới là hàng dáng của giới đang chọn.
   Widget _top(NotetiThemeData t, CharacterSpec spec) {
     return Padding(
@@ -211,9 +215,10 @@ class _CharacterPanelState extends State<CharacterPanel> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Tooltip(
-                  message: 'Kéo thả vào trang hoặc góc bảng',
+                  message: 'Kéo thả vào bất kỳ đâu trên trang',
                   child: CharacterDraggable(
                     spec: spec,
+                    files: widget.files,
                     child: Container(
                       width: 186,
                       padding: const EdgeInsets.all(8),

@@ -32,6 +32,19 @@ abstract final class CharacterGeometry {
     22 * bodyScale,
   );
 
-  /// Dải bong bóng thoại phía trên nhân vật, tính theo chiều cao nhân vật.
-  static const double bubbleRatio = 0.42;
+  /// Bong bóng thoại (đơn vị thiết kế): thân nhỏ nhất, chỗ cho đuôi, cỡ chữ.
+  static const double bubbleWidth = 92;
+  static const double bubbleHeight = 37.674;
+  static const double bubbleTail = 10.626;
+  static const double bubbleFont = 11.3;
+  static const double bubbleLineHeight = 1.1;
+  static const double bubblePadX = 6;
+  static const double bubblePadY = 4.5;
+
+  /// Giới hạn giãn theo chữ: rộng tối đa, số dòng tối đa, số ký tự tối đa.
+  static const double bubbleMaxWidth = 172;
+  static const int bubbleMaxLines = 5;
+  static const int bubbleMaxChars = 140;
+  static const double bubbleMaxHeight =
+      bubbleFont * bubbleLineHeight * bubbleMaxLines + 2 * bubblePadY;
 }

@@ -729,7 +729,7 @@ class NumberLineLayout {
 class CharacterLayout {
   CharacterLayout(this.c) {
     final ch = c.characterHeight;
-    character = Box(c.x, c.bottom - ch, c.width, ch);
+    character = Box(c.characterX, c.bottom - ch, c.characterWidth, ch);
     scale = math.min(character.w / CharacterGeometry.width,
         character.h / CharacterGeometry.height);
     originX = character.cx - CharacterGeometry.width / 2 * scale;
@@ -755,18 +755,26 @@ class CharacterLayout {
 
   /// Thân bong bóng (phần trên khung, chừa chỗ cho đuôi).
   Box get bubble {
-    final band = c.height - character.h;
-    final w = c.width * 0.92;
-    final x = c.bubbleRight ? c.x : c.right - w;
-    return Box(x, c.y, w, band * 0.78);
+    final ux = character.w / CharacterGeometry.width;
+    final uy = character.h / CharacterGeometry.height;
+    return Box(character.x + c.bubbleLeft * ux, c.y, c.bubbleWidth * ux,
+        c.bubbleHeight * uy);
   }
 
-  double get bubbleFontSize => _clamp(bubble.h * 0.3, 9, 40);
+  /// Vùng chữ trong bong bóng.
+  Box get bubbleText {
+    final b = bubble;
+    final px = CharacterGeometry.bubblePadX * scale;
+    final py = CharacterGeometry.bubblePadY * scale;
+    return Box(b.x + px, b.y + py, b.w - 2 * px, b.h - 2 * py);
+  }
+
+  /// Cỡ chữ chuẩn (chữ quá dài thì bộ vẽ thu nhỏ thêm).
+  double get bubbleFontSize => CharacterGeometry.bubbleFont * scale;
 
   List<AlgSlot> get slots => [
         if (c.hasBubble)
-          AlgSlot(CharacterElement.bubbleSlot, bubble.deflate(bubble.h * 0.12),
-              bubbleFontSize),
+          AlgSlot(CharacterElement.bubbleSlot, bubbleText, bubbleFontSize),
         if (c.spec.prop == Prop.memeBoard)
           AlgSlot(CharacterElement.memeSlot, design(CharacterGeometry.memeText),
               _memeFont),

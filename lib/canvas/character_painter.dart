@@ -161,6 +161,7 @@ class _Drawer {
 
   static const Color _white = Color(0xFFFFFFFF);
   static const Color _ink2k = Color(0xFF2E2D33);
+  static const Color _shirtStripe = Color(0xFF8DA3C4);
   static const Color _heartRed = Color(0xFFD9505F);
 
   // ------------------------------------------------------- Nét sáp
@@ -329,10 +330,7 @@ class _Drawer {
   static final Path _boxTorsoFemale =
       boxTorso.transform(_affine(0.85, 1, 7.5, 0));
 
-  bool get _boxy =>
-      s.top == Top.cardiganWide ||
-      s.top == Top.hoodieBox ||
-      s.top == Top.shortCoat;
+  bool get _boxy => s.top.isBoxy;
 
   Path get _torso => s.top == Top.aoDai
       ? _aoDaiTorso
@@ -342,103 +340,251 @@ class _Drawer {
 
   // ----------------------------------------------------------- Tay
 
-  /// Cánh tay từ vai qua khuỷu (nếu gập) tới bàn tay.
-  static Path _limb(ArmRig a, double r) {
+  // Tay là một ống liền chạy theo trục vai → khuỷu (bo cong) → bàn tay. Ống
+  // tay áo và da tay dùng chung trục nên không bao giờ lệch nhau.
+
+  /// Cổ tay áo dài dừng cách tâm bàn tay một khoảng cố định ở mọi dáng.
+  static const double _cuffGap = 4.8;
+  static const double _shortSleeve = 9.5;
+
+  static ui.PathMetric _axis(ArmRig a) {
     final sh = _o(a.shoulder), hand = _o(a.hand);
+    final p = Path()..moveTo(sh.dx, sh.dy);
     final e = a.elbow;
-    if (e == null) return _capsule(sh, hand, r);
-    return Path.combine(
-        PathOperation.union, _capsule(sh, _o(e), r), _capsule(_o(e), hand, r));
+    if (e != null) {
+      final el = _o(e);
+      Offset toward(Offset to) {
+        final d = to - el;
+        return el + d / d.distance * math.min(10, d.distance * 0.6);
+      }
+
+      final p0 = toward(sh), p1 = toward(hand);
+      p
+        ..lineTo(p0.dx, p0.dy)
+        ..quadraticBezierTo(el.dx, el.dy, p1.dx, p1.dy);
+    }
+    p.lineTo(hand.dx, hand.dy);
+    return p.computeMetrics().first;
   }
 
-  /// Phần tay áo che: dài → gần cổ tay, ngắn → nửa bắp tay.
-  (ArmRig, List<Offset>) _sleeveOf(ArmRig a) {
-    final sh = _o(a.shoulder), hand = _o(a.hand);
-    final e = a.elbow;
-    Offset end;
-    if (e == null) {
-      end = Offset.lerp(sh, hand, _longSleeve ? 0.78 : 0.42)!;
-      return (ArmRig(a.shoulder, (end.dx, end.dy)), [sh, end]);
+  /// Độ dài phần tay nhìn thấy: tay đút túi dừng ở miệng túi.
+  static double _armEnd(ArmRig a, ui.PathMetric m) =>
+      a.pocket && a.front ? m.length - 5 : m.length;
+
+  /// Ống quanh trục [m] từ đầu tới [end], bán kính [r0] → [r1], hai đầu cắt
+  /// phẳng. `ink` là đường viền; [joint] = nối liền vào thân: bỏ nét ở phần
+  /// vai nằm trong thân áo, chỉ chừa nếp nách.
+  (Path fill, Path ink) _tube(ui.PathMetric m, double end, double r0, double r1,
+      {bool joint = false}) {
+    const n = 80;
+    final step = end / n;
+    final axis = [
+      for (var i = 0; i <= n; i++) m.getTangentForOffset(step * i)!,
+    ];
+    double radius(int i) => r0 + (r1 - r0) * i / n;
+    Offset edge(int i, double sign) {
+      final t = axis[i];
+      return t.position +
+          Offset(-t.vector.dy, t.vector.dx) * (radius(i) * sign);
     }
-    final el = _o(e);
-    if (!_longSleeve) {
-      end = Offset.lerp(sh, el, 0.6)!;
-      return (ArmRig(a.shoulder, (end.dx, end.dy)), [sh, end]);
+
+    // Phần tô = hợp các lát tròn + hai đầu phẳng, cùng chiều nên không thủng
+    // dù tay gập sát tới đâu.
+    final fill = Path();
+    for (var i = 0; i <= n; i++) {
+      final r = radius(i), d = step * i;
+      if (d >= r && end - d >= r) {
+        fill.addOval(Rect.fromCircle(center: axis[i].position, radius: r));
+      }
+      if (i < n && (d <= r + step || end - d <= r + 2 * step)) {
+        fill.addPolygon(
+            [edge(i, -1), edge(i + 1, -1), edge(i + 1, 1), edge(i, 1)], true);
+      }
     }
-    end = Offset.lerp(el, hand, a.pocket ? 0.9 : 0.62)!;
-    return (ArmRig(a.shoulder, (end.dx, end.dy), elbow: e), [sh, el, end]);
+
+    // Viền: cẳng tay nằm trên bắp tay nên điểm bị đoạn sau che thì ẩn; điểm
+    // bị đoạn ngay trước che là mép trong khuỷu tự cắt, cũng ẩn.
+    bool hidden(int i, Offset p) {
+      for (var k = 0; k <= n; k++) {
+        if (k < i && (i - k) * step > 2.2 * r0) continue;
+        if ((axis[k].position - p).distance < radius(i) - 0.35) return true;
+      }
+      return false;
+    }
+
+    final body = _torso;
+    final sh = axis.first.position;
+    // Pháp tuyến dương hướng lên khi trục chạy sang trái.
+    final upperSign = axis.first.vector.dx < 0 ? 1.0 : -1.0;
+    List<(int, Offset)> side(double sign) {
+      final all = [for (var i = 0; i <= n; i++) (i, edge(i, sign))];
+      var from = 0;
+      if (joint) {
+        // Mép trên vai: ẩn tới khi ra khỏi thân. Mép nách: ẩn sát vai thôi.
+        final k = all.indexWhere((e) =>
+            !body.contains(e.$2) ||
+            (sign != upperSign && (e.$2 - sh).distance > r0 * 1.4));
+        from = k < 0 ? n : math.max(0, k - 1);
+      }
+      return [
+        for (final e in all.skip(from))
+          if (!hidden(e.$1, e.$2)) e,
+      ];
+    }
+
+    final ring = [...side(1), ...side(-1).reversed];
+    final ink = Path();
+    for (final (k, (i, p)) in ring.indexed) {
+      final (pi, q) = k == 0 ? (i, p) : ring[k - 1];
+      // Đoạn bị che dài → nhấc bút, không kẻ dây cung ngang tay.
+      final gap = (i - pi).abs() > 1 && (p - q).distance > 3;
+      k == 0 || gap ? ink.moveTo(p.dx, p.dy) : ink.lineTo(p.dx, p.dy);
+    }
+    if (!joint && ring.length > 1) {
+      final p = ring.first.$2;
+      ink.lineTo(p.dx, p.dy);
+    }
+    return (fill, ink);
+  }
+
+  /// Bán kính ống tay ở vai và ở cổ tay áo.
+  (double, double) get _sleeveRadii {
+    final wide = _boxy || s.top == Top.blouse;
+    final r = rig.armRadius;
+    return (r + (wide ? 2.2 : 1.4), r + (wide ? 1.6 : 0.7));
+  }
+
+  double _sleeveEnd(ArmRig a, ui.PathMetric m) => _longSleeve
+      ? math.min(_armEnd(a, m), m.length - _cuffGap)
+      : math.min(_shortSleeve, m.length * 0.6);
+
+  /// Tay áo khác màu thân → phải thấy đường ráp vai.
+  bool get _seamed => switch (s.top) {
+        Top.varsity ||
+        Top.knitVest ||
+        Top.layeredVest ||
+        Top.trackJacket =>
+          true,
+        _ => false,
+      };
+
+  /// Hình bao cả cánh tay (da + tay áo) cho viền sticker.
+  List<Path> _armSilhouette(ArmRig a) {
+    final m = _axis(a);
+    final (r0, r1) = _sleeveRadii;
+    return [
+      _tube(m, _armEnd(a, m), rig.armRadius, rig.armRadius).$1,
+      _tube(m, _sleeveEnd(a, m), r0, r1).$1,
+    ];
   }
 
   void _sleeve(ArmRig a) {
-    final (rig, line) = _sleeveOf(a);
-    final wide = _boxy || s.top == Top.blouse;
+    final m = _axis(a);
+    final end = _sleeveEnd(a, m);
+    final (r0, r1) = _sleeveRadii;
+    final joint = a.front && !_seamed;
+    final (fill, ink) = _tube(m, end, r0, r1, joint: joint);
     // Varsity tay kem, gile lộ tay sơ mi trắng.
     final color = switch (s.top) {
       Top.varsity => _cream,
-      Top.uniform || Top.knitVest => const Color(0xFFFFFFFF),
+      Top.uniform || Top.knitVest || Top.layeredVest => _white,
       _ => _top,
     };
-    _shape(_limb(rig, this.rig.armRadius + (wide ? 1.8 : 0.6)), color,
-        seed: 51);
-    if (s.top == Top.raglan) {
-      // Chấm bi so le dọc tay áo.
-      for (var i = 0; i + 1 < line.length; i++) {
-        final a = line[i], d = line[i + 1] - a;
-        final n = Offset(-d.dy, d.dx) / d.distance;
-        for (var k = 0; k * 3.4 + 2 < d.distance; k++) {
-          final q = a +
-              d * ((k * 3.4 + 2) / d.distance) +
-              n * (k.isEven ? 1.9 : -1.9);
+    if (joint) {
+      // Chồng thêm một miếng vai để che đường viền thân bên dưới.
+      final sh = _o(a.shoulder);
+      c
+        ..save()
+        ..clipPath(_torso);
+      _fill(_oval(sh.dx, sh.dy, r0, r0), color);
+      c.restore();
+    }
+    _fill(fill, color);
+    c
+      ..save()
+      ..clipPath(fill);
+    _sleeveDetails(m, end, r0);
+    c.restore();
+    _ink(ink, seed: 51);
+  }
+
+  /// Họa tiết chạy theo trục tay (đã cắt trong ống tay áo).
+  void _sleeveDetails(ui.PathMetric m, double end, double r) {
+    ui.Tangent at(double d) => m.getTangentForOffset(d)!;
+    Offset side(ui.Tangent t) => Offset(-t.vector.dy, t.vector.dx);
+    Path along(double off) {
+      final p = Path();
+      for (var i = 0; i <= 20; i++) {
+        final t = at(end * i / 20);
+        final q = t.position + side(t) * off;
+        i == 0 ? p.moveTo(q.dx, q.dy) : p.lineTo(q.dx, q.dy);
+      }
+      return p;
+    }
+
+    switch (s.top) {
+      case Top.puffer:
+        // Đường chần phao ngang tay.
+        for (var d = 5.0; d < end - 2; d += 6) {
+          final t = at(d);
+          final n = side(t) * (r + 1), q = t.position + t.vector * 2;
+          final p0 = t.position - n, p1 = t.position + n;
+          _ink(
+              Path()
+                ..moveTo(p0.dx, p0.dy)
+                ..quadraticBezierTo(q.dx, q.dy, p1.dx, p1.dy),
+              seed: 250,
+              width: 1.2,
+              color: _detail(_top));
+        }
+      case Top.layeredVest:
+        for (final k in [-2.4, 0.0, 2.4]) {
+          c.drawPath(along(k), _stroke(_shirtStripe, 0.8));
+        }
+      case Top.raglan:
+        // Chấm bi so le.
+        for (var k = 0; k * 3.4 + 2 < end; k++) {
+          final t = at(k * 3.4 + 2);
+          final q = t.position + side(t) * (k.isEven ? 2.0 : -2.0);
           _fill(_oval(q.dx, q.dy, 0.95, 0.95), _white);
         }
-      }
-    }
-    if (s.top == Top.trackJacket) {
-      // Sọc đôi trắng dọc tay áo đồng phục.
-      final p = Path()..moveTo(line.first.dx, line.first.dy);
-      for (final q in line.skip(1)) {
-        p.lineTo(q.dx, q.dy);
-      }
-      c
-        ..drawPath(p, _stroke(const Color(0xFFFFFFFF), 4.2))
-        ..drawPath(p, _stroke(_top, 1.4));
+      case Top.trackJacket:
+        // Sọc đôi trắng.
+        c
+          ..drawPath(along(0), _stroke(_white, 4.2))
+          ..drawPath(along(0), _stroke(_top, 1.4));
+      default:
+        break;
     }
   }
 
   /// Da cánh tay — mảnh hơn bàn tay một chút để bàn tay che trọn cổ tay.
-  void _armSkin(ArmRig a) =>
-      _shape(_limb(a, rig.armRadius - 1.1), _skin, seed: 32);
+  void _armSkin(ArmRig a) {
+    final m = _axis(a);
+    final r = rig.armRadius - 1.1;
+    final (fill, ink) = _tube(m, _armEnd(a, m), r, r);
+    _fill(fill, _skin);
+    _ink(ink, seed: 32);
+  }
 
-  /// Tay gập vẽ đè lên thân áo: chống cằm, chống hông, đút túi.
+  /// Tay gập vẽ đè lên thân áo (trước đầu tóc, nên vai không lấn lên cằm).
   void _frontArms() {
     for (final a in [rig.left, rig.right]) {
       if (!a.front) continue;
-      final e = a.elbow;
-      if (!a.pocket || e == null) {
-        _armSkin(a);
-        _sleeve(a);
-        continue;
-      }
-      // Miệng túi vuông góc cẳng tay: phần tay qua khỏi miệng túi bị cắt.
-      final el = _o(e), d = _o(a.hand) - el;
-      final u = d / d.distance, n = Offset(-u.dy, u.dx);
-      final q = el + d * 0.72;
-      final far = q - u * 60;
-      c
-        ..save()
-        ..clipPath(Path()
-          ..addPolygon(
-              [q + n * 60, q - n * 60, far - n * 60, far + n * 60], true));
       _armSkin(a);
       _sleeve(a);
-      c.restore();
-      final p0 = q + n * 8, p1 = q - n * 8;
+      if (!a.pocket) continue;
+      // Miệng túi: vạch vuông góc cẳng tay, dài hơn ống tay một chút.
+      final m = _axis(a);
+      final t = m.getTangentForOffset(_armEnd(a, m))!;
+      final n = Offset(-t.vector.dy, t.vector.dx) * (_sleeveRadii.$2 + 0.8);
+      final p0 = t.position - n, p1 = t.position + n;
       _ink(
           Path()
             ..moveTo(p0.dx, p0.dy)
             ..lineTo(p1.dx, p1.dy),
           seed: 77,
-          width: 2.4);
+          width: 2.2);
     }
   }
 
@@ -475,6 +621,8 @@ class _Drawer {
     if (_has(Accessory.legWarmers) && _longPants) _legWarmers();
     _lifted(() {
       _topWear();
+      _neckWorn();
+      _frontArms();
       _bodyWorn();
     });
     if (!headless) {
@@ -487,9 +635,7 @@ class _Drawer {
         _accessories();
       });
     }
-    // Khuỷu tay chống cằm nằm trước mặt.
     _lifted(() {
-      _frontArms();
       final (dx, dy) = rig.propShift;
       c
         ..save()
@@ -551,9 +697,13 @@ class _Drawer {
     final (dx, dy) = rig.propShift;
     return [
       _torso,
-      _limb(rig.left, rig.armRadius),
-      _limb(rig.right, rig.armRadius),
-      if (s.accessories.contains(Accessory.scarf)) _scarfTail(),
+      ..._armSilhouette(rig.left),
+      ..._armSilhouette(rig.right),
+      for (final a in [rig.left, rig.right])
+        if (a.open) _openHand(_o(a.hand)),
+      if (_has(Accessory.scarf)) _scarfTail(),
+      if (_has(Accessory.plaidScarf)) _plaidTail(),
+      if (_has(Accessory.miniBag)) _miniBagPath(),
       if (_has(Accessory.backpack)) _packPath(),
       if (_has(Accessory.denimBag)) ...[_bagPath(), _charmPath()],
       for (final p in _propSilhouette()) p.shift(Offset(dx, dy)),
@@ -572,6 +722,7 @@ class _Drawer {
       ],
       if (s.bottom == Bottom.skirt) _skirtPath.transform(_legMap),
       if (s.bottom == Bottom.aLine) _aLinePath.transform(_legMap),
+      if (s.bottom == Bottom.floralMidi) _midiPath.transform(_legMap),
       if (s.bottom == Bottom.tieredSkirt) _tierPath(2).transform(_legMap),
     ];
   }
@@ -959,11 +1110,24 @@ class _Drawer {
   void _legs() {
     final (fl, fr) = rig.feet;
     for (final x in [fl, fr]) {
-      _shape(_leg(x), _skin, seed: 30);
-      _sock(x);
-      _shoe(x);
+      _onFoot(x, () {
+        _shape(_leg(x), _skin, seed: 30);
+        _sock(x);
+        _shoe(x);
+      });
     }
     if (_has(Accessory.legWarmers) && !_longPants) _legWarmers();
+  }
+
+  /// Vẽ trong hệ của chân [x] (chân sau được nâng lên khi bước).
+  void _onFoot(double x, VoidCallback paint) {
+    final lift = x == rig.feet.$1 ? rig.backFootLift : 0.0;
+    if (lift == 0) return paint();
+    c
+      ..save()
+      ..translate(0, -lift);
+    paint();
+    c.restore();
   }
 
   void _body() {
@@ -981,6 +1145,15 @@ class _Drawer {
     ..lineTo(68, 97)
     ..lineTo(78, 103.2)
     ..quadraticBezierTo(50, 104.8, 22, 103.2)
+    ..close();
+
+  /// Váy dài tới cổ chân.
+  static final Path _midiPath = Path()
+    ..moveTo(32, 97)
+    ..lineTo(68, 97)
+    ..quadraticBezierTo(73, 101, 76, 107)
+    ..quadraticBezierTo(50, 108.8, 24, 107)
+    ..quadraticBezierTo(27, 101, 32, 97)
     ..close();
 
   static final Path _aLinePath = Path()
@@ -1016,26 +1189,28 @@ class _Drawer {
     final color = Color(s.sockColor);
     final line = _detail(color);
     for (final x in [fl, fr]) {
-      _shape(
-          Path()
-            ..moveTo(x - 7, 95)
-            ..lineTo(x + 7, 95)
-            ..quadraticBezierTo(x + 7.4, 101, x + 8.6, 105.6)
-            ..quadraticBezierTo(x, 108.6, x - 8.6, 105.6)
-            ..quadraticBezierTo(x - 7.4, 101, x - 7, 95)
-            ..close(),
-          color,
-          seed: 191,
-          width: 2);
-      for (final y in [98.2, 101.2, 104.2]) {
-        _ink(
+      _onFoot(x, () {
+        _shape(
             Path()
-              ..moveTo(x - 6, y)
-              ..quadraticBezierTo(x, y + 1.6, x + 6, y),
-            seed: 192,
-            width: 0.9,
-            color: line);
-      }
+              ..moveTo(x - 7, 95)
+              ..lineTo(x + 7, 95)
+              ..quadraticBezierTo(x + 7.4, 101, x + 8.6, 105.6)
+              ..quadraticBezierTo(x, 108.6, x - 8.6, 105.6)
+              ..quadraticBezierTo(x - 7.4, 101, x - 7, 95)
+              ..close(),
+            color,
+            seed: 191,
+            width: 2);
+        for (final y in [98.2, 101.2, 104.2]) {
+          _ink(
+              Path()
+                ..moveTo(x - 6, y)
+                ..quadraticBezierTo(x, y + 1.6, x + 6, y),
+              seed: 192,
+              width: 0.9,
+              color: line);
+        }
+      });
     }
   }
 
@@ -1076,6 +1251,40 @@ class _Drawer {
               width: 1.1,
               color: line);
         }
+      case Bottom.floralMidi:
+        _shape(_midiPath, _bottom, seed: 251);
+        // Hoa li ti (hệ khung — không bị kéo giãn theo váy).
+        final petal = _bottom.computeLuminance() > 0.75
+            ? CharacterPainter.eraserPink
+            : _white;
+        c
+          ..save()
+          ..clipPath(_midiPath.transform(_legMap));
+        for (final (i, (x, y)) in const [
+          (33.0, 88.5),
+          (43.0, 86.5),
+          (52.0, 89.5),
+          (62.0, 86.8),
+          (69.0, 91.5),
+          (37.0, 94.5),
+          (46.5, 96.0),
+          (57.0, 95.0),
+          (30.5, 99.5),
+          (65.0, 98.8),
+          (52.0, 101.2),
+          (41.0, 101.0),
+        ].indexed) {
+          for (var k = 0; k < 5; k++) {
+            final a = k * math.pi * 2 / 5 + i;
+            _fill(
+                _oval(
+                    x + math.cos(a) * 1.25, y + math.sin(a) * 1.25, 0.95, 0.95),
+                petal);
+          }
+          _fill(_oval(x, y, 0.75, 0.75), CharacterPainter.pencilYellow);
+          _fill(_oval(x + 3, y + 1.6, 1.1, 0.6), const Color(0xFF7DA884));
+        }
+        c.restore();
       case Bottom.aLine:
         _shape(_aLinePath, _bottom, seed: 49);
         // Đường chỉ gấu váy.
@@ -1655,6 +1864,122 @@ class _Drawer {
         _fill(_star(const Offset(50, 93.8), 4.2), _outline);
         _fill(
             _star(const Offset(50, 93.8), 2.7), CharacterPainter.pencilYellow);
+      case Top.chunkyKnit:
+        _shirtV(85);
+        _ink(
+            Path()
+              ..moveTo(50, 85)
+              ..lineTo(50, 106),
+            seed: 252,
+            width: 1.4,
+            color: line);
+        // Nẹp cổ dày + cúc to.
+        for (final dx in [-1.0, 1.0]) {
+          _ink(
+              Path()
+                ..moveTo(50 + dx * 14, 72)
+                ..lineTo(50 + dx * 3.6, 86.5)
+                ..lineTo(50 + dx * 3.6, 106),
+              seed: 253,
+              width: 1.1,
+              color: line);
+        }
+        for (final y in [89.0, 95.0, 101.0]) {
+          _fill(_oval(50, y, 1.9, 1.9), _outline);
+          _fill(_oval(50, y, 1.2, 1.2), const Color(0xFFE3B98A));
+        }
+        // Mũi đan chữ v so le.
+        for (var r = 0; r < 4; r++) {
+          for (var k = 0; k < 5; k++) {
+            for (final dx in [-1.0, 1.0]) {
+              final x = 50 + dx * (9 + k * 5.4 + (r.isOdd ? 2.7 : 0));
+              final y = 80.0 + r * 5;
+              _ink(
+                  Path()
+                    ..moveTo(x - 1.3, y)
+                    ..lineTo(x, y + 1.7)
+                    ..lineTo(x + 1.3, y),
+                  seed: 254,
+                  width: 0.9,
+                  color: line);
+            }
+          }
+        }
+        _ink(_bar(50, 100.6, 36), seed: 255, width: 1.1, color: line);
+      case Top.puffer:
+        // Các múi phao + khóa kéo + cổ đứng.
+        for (final y in [83.5, 91.0, 98.5]) {
+          for (final dx in [-1.0, 1.0]) {
+            _ink(
+                Path()
+                  ..moveTo(50, y)
+                  ..quadraticBezierTo(50 + dx * 18, y + 3.4, 50 + dx * 38, y),
+                seed: 256,
+                width: 1.4,
+                color: line);
+          }
+        }
+        _ink(
+            Path()
+              ..moveTo(50, 78)
+              ..lineTo(50, 106),
+            seed: 257,
+            width: 1.8,
+            color: line);
+        for (final dx in [-1.0, 1.0]) {
+          _shape(
+              Path()
+                ..moveTo(50, 81.5)
+                ..lineTo(50 + dx * 15, 78.5)
+                ..lineTo(50 + dx * 15, 70)
+                ..lineTo(50, 70)
+                ..close(),
+              _top,
+              seed: 258,
+              width: 1.5);
+        }
+      case Top.layeredVest:
+        // Sơ mi sọc lộ ở cổ và gấu, gile ngoài, nơ dây buông.
+        final hem = Path()..addRect(const Rect.fromLTRB(10, 98.5, 90, 110));
+        final collar = Path()
+          ..moveTo(39, 70)
+          ..lineTo(61, 70)
+          ..lineTo(50, 87)
+          ..close();
+        for (final p in [hem, collar]) {
+          _fill(p, _white);
+          c
+            ..save()
+            ..clipPath(p);
+          for (var x = 24.0; x < 78; x += 3) {
+            c.drawLine(
+                Offset(x, 66), Offset(x, 110), _stroke(_shirtStripe, 0.8));
+          }
+          c.restore();
+          _ink(p, seed: 259, width: 1.5);
+        }
+        for (final y in [90.0, 95.0]) {
+          _fill(_oval(50, y, 1.1, 1.1), line);
+        }
+        final ribbon = _top.computeLuminance() < 0.12 ? _heartRed : _ink2k;
+        for (final dx in [-1.0, 1.0]) {
+          _ink(
+              Path()
+                ..moveTo(50, 80.5)
+                ..lineTo(50 + dx * 2.6, 89),
+              seed: 260,
+              width: 1.6,
+              color: ribbon);
+          _shape(
+              Path()
+                ..moveTo(50, 80)
+                ..lineTo(50 + dx * 6, 77)
+                ..lineTo(50 + dx * 6, 83)
+                ..close(),
+              ribbon,
+              seed: 261,
+              width: 1);
+        }
       case Top.shortCoat:
         // Cổ bẻ to, hai hàng cúc, nắp túi.
         _ink(
@@ -1693,28 +2018,8 @@ class _Drawer {
 
   // ------------------------------------------- Phụ kiện đeo trên thân
 
-  void _bodyWorn() {
-    if (_has(Accessory.backpack)) {
-      // Hai quai ba lô.
-      for (final dx in [-1.0, 1.0]) {
-        _shape(
-            Path()
-              ..moveTo(50 + dx * 13, 70)
-              ..lineTo(50 + dx * 18.5, 70)
-              ..lineTo(50 + dx * 19.5, 93)
-              ..lineTo(50 + dx * 14.5, 93)
-              ..close(),
-            _accent,
-            seed: 210,
-            width: 1.6);
-        _ink(
-            Path()
-              ..moveTo(50 + dx * 17, 93.5)
-              ..lineTo(50 + dx * 17.6, 101),
-            seed: 211,
-            width: 1.6);
-      }
-    }
+  /// Vòng cổ, dây tai nghe — nằm dưới cẳng tay gập trước ngực.
+  void _neckWorn() {
     if (_has(Accessory.necklace)) {
       final string = Path()
         ..moveTo(38, 73)
@@ -1739,7 +2044,34 @@ class _Drawer {
         ..quadraticBezierTo(62, 100, 64, 103));
       _shape(_oval(50, 90, 1.5, 1.9), _accent, seed: 214, width: 1);
     }
+  }
+
+  /// Quai ba lô, túi, khăn — nằm trên vai áo.
+  void _bodyWorn() {
+    if (_has(Accessory.backpack)) {
+      // Hai quai ba lô.
+      for (final dx in [-1.0, 1.0]) {
+        _shape(
+            Path()
+              ..moveTo(50 + dx * 13, 70)
+              ..lineTo(50 + dx * 18.5, 70)
+              ..lineTo(50 + dx * 19.5, 93)
+              ..lineTo(50 + dx * 14.5, 93)
+              ..close(),
+            _accent,
+            seed: 210,
+            width: 1.6);
+        _ink(
+            Path()
+              ..moveTo(50 + dx * 17, 93.5)
+              ..lineTo(50 + dx * 17.6, 101),
+            seed: 211,
+            width: 1.6);
+      }
+    }
+    if (_has(Accessory.miniBag)) _miniBag();
     if (_has(Accessory.scarf)) _scarf();
+    if (_has(Accessory.plaidScarf)) _plaidScarf();
     if (_has(Accessory.denimBag)) _denimBag();
   }
 
@@ -1808,6 +2140,69 @@ class _Drawer {
   }
 
   // ------------------------------------------------------------ Khăn
+
+  static Path _plaidTail() => Path()
+    ..moveTo(44, 79)
+    ..lineTo(55, 79)
+    ..lineTo(56, 100)
+    ..lineTo(43, 100)
+    ..close();
+
+  /// Khăn caro: nền kem, sọc ngang dọc theo màu phụ kiện, tua ở đuôi.
+  void _plaidScarf() {
+    final wrap = _capsule(const Offset(34, 77.5), const Offset(66, 77.5), 5.8);
+    for (final p in [_plaidTail(), wrap]) {
+      _fill(p, _cream);
+      c
+        ..save()
+        ..clipPath(p);
+      final band = _stroke(_accent.withValues(alpha: 0.6), 2);
+      final hair = _stroke(_accent, 0.7);
+      for (var x = 29.0; x < 74; x += 5.4) {
+        c
+          ..drawLine(Offset(x, 70), Offset(x, 102), band)
+          ..drawLine(Offset(x + 2.7, 70), Offset(x + 2.7, 102), hair);
+      }
+      for (var y = 74.5; y < 102; y += 5.4) {
+        c
+          ..drawLine(Offset(26, y), Offset(74, y), band)
+          ..drawLine(Offset(26, y + 2.7), Offset(74, y + 2.7), hair);
+      }
+      c.restore();
+      _ink(p, seed: 262, width: 1.9);
+    }
+    for (var x = 44.5; x < 56; x += 2.6) {
+      _ink(
+          Path()
+            ..moveTo(x, 100.4)
+            ..lineTo(x, 102.8),
+          seed: 263,
+          width: 1.1);
+    }
+  }
+
+  static Path _miniBagPath() => Path()
+    ..addRRect(RRect.fromLTRBR(60, 90, 79, 104, const Radius.circular(3)));
+
+  /// Túi nhỏ đeo chéo: quai từ vai trái sang hông phải.
+  void _miniBag() {
+    final strap = Path()
+      ..moveTo(35, 72)
+      ..lineTo(65, 92);
+    c
+      ..drawPath(_wobble(strap, 264), _stroke(_outline, 4))
+      ..drawPath(strap, _stroke(_accent, 1.8));
+    _shape(_miniBagPath(), _accent, seed: 265, width: 1.9);
+    final line = _detail(_accent);
+    _ink(
+        Path()
+          ..moveTo(60.5, 92)
+          ..quadraticBezierTo(69.5, 101, 78.5, 92),
+        seed: 266,
+        width: 1.2,
+        color: line);
+    _fill(_oval(69.5, 97, 1.4, 1.4), CharacterPainter.pencilYellow);
+  }
 
   static Path _scarfTail() => Path()
     ..moveTo(57, 79)
@@ -2190,6 +2585,42 @@ class _Drawer {
           ..lineTo(84.5, 54)
           ..quadraticBezierTo(84, 62, 89, 69)
           ..lineTo(100, 68),
+        // Bob lòa xòa: mái dày tỉa so le gần chạm mắt, lọn má nhọn.
+        HairFront.shag => Path()
+          ..moveTo(0, 66)
+          ..lineTo(9, 75)
+          ..quadraticBezierTo(17, 68, 17.5, 57)
+          ..lineTo(21.5, 63)
+          ..cubicTo(22, 54, 22, 47, 24, 41)
+          ..lineTo(30, 45)
+          ..lineTo(33, 38.5)
+          ..lineTo(40, 45.5)
+          ..lineTo(43, 38)
+          ..lineTo(51, 45)
+          ..lineTo(54, 37.5)
+          ..lineTo(62, 44.5)
+          ..lineTo(66, 38)
+          ..lineTo(73, 44)
+          ..lineTo(76, 40)
+          ..cubicTo(78, 47, 78, 54, 78.5, 63)
+          ..lineTo(82.5, 57)
+          ..quadraticBezierTo(83, 68, 91, 75)
+          ..lineTo(100, 66),
+        // Mái thưa, hai lọn mai dài (lọn vẽ ở _tufts).
+        HairFront.sideLocks => Path()
+          ..moveTo(0, 52)
+          ..lineTo(12, 50)
+          ..cubicTo(15, 41, 22, 35, 32, 34)
+          ..quadraticBezierTo(35, 38, 38, 42)
+          ..quadraticBezierTo(39, 37, 42, 34)
+          ..quadraticBezierTo(45, 39, 47, 43)
+          ..quadraticBezierTo(48, 38, 51, 34)
+          ..quadraticBezierTo(54, 38, 57, 42.5)
+          ..quadraticBezierTo(58, 37, 61, 34)
+          ..quadraticBezierTo(63, 37, 65, 40)
+          ..quadraticBezierTo(66, 36, 68, 34)
+          ..cubicTo(78, 35, 85, 41, 88, 50)
+          ..lineTo(100, 52),
         HairFront.curly => Path()
           ..moveTo(4, 48)
           ..cubicTo(9, 38, 18, 32, 30, 32)
@@ -2212,6 +2643,14 @@ class _Drawer {
   /// Chỏm tóc vuốt dựng nhọn nhô khỏi đỉnh đầu.
   List<Path> _tufts() => switch (s.hairFront) {
         HairFront.curly => _curls,
+        HairFront.sideLocks => [
+            for (final dx in [-1.0, 1.0])
+              Path()
+                ..moveTo(50 + dx * 46, 34)
+                ..cubicTo(50 + dx * 51, 54, 50 + dx * 47, 76, 50 + dx * 39, 89)
+                ..cubicTo(50 + dx * 40, 76, 50 + dx * 38, 62, 50 + dx * 35, 40)
+                ..close(),
+          ],
         HairFront.wolfcut => _wolfTufts,
         HairFront.spiky => _spikes,
         _ => const <Path>[],
@@ -2276,6 +2715,8 @@ class _Drawer {
         HairFront.hime ||
         HairFront.drape ||
         HairFront.wolfcut ||
+        HairFront.shag ||
+        HairFront.sideLocks ||
         HairFront.curly =>
           true,
         _ => false,
@@ -2323,6 +2764,17 @@ class _Drawer {
           }
           lock(11, 44, 10, 52, 11, 59);
           lock(89, 44, 90, 52, 89, 59);
+        case HairFront.shag:
+          lock(44, 14, 38, 24, 36, 35);
+          lock(52, 14, 53, 24, 50, 35);
+          lock(60, 15, 66, 24, 69, 35);
+          lock(27, 20, 17, 32, 14, 50);
+          lock(73, 20, 83, 32, 86, 50);
+        case HairFront.sideLocks:
+          lock(48, 14, 43, 22, 42, 30);
+          lock(55, 14, 58, 22, 58, 30);
+          lock(10, 54, 10, 66, 12, 77);
+          lock(90, 54, 90, 66, 88, 77);
         case HairFront.drape:
           lock(49, 22, 48, 16, 50, 11, width: 1.3);
           for (final dx in [-1.0, 1.0]) {
@@ -2627,6 +3079,7 @@ class _Drawer {
         Prop.tote => [_toteBag()],
         Prop.shoppingBag => [_paperBag()],
         Prop.plush => _plushPaths(),
+        Prop.phone => [_phonePath()],
         Prop.notebook => [_notebookPath()],
         Prop.memeBoard => [_boardPath()],
         Prop.none => const <Path>[],
@@ -2758,6 +3211,25 @@ class _Drawer {
     }
     _fill(_oval(85.2, 90.2, 2.4, 1.7), _white);
     _fill(_oval(85.2, 89.5, 0.9, 0.7), _heartRed);
+  }
+
+  static Path _phonePath() => Path()
+    ..addRRect(RRect.fromLTRBR(77.5, 68, 90.5, 90, const Radius.circular(3)));
+
+  /// Điện thoại: mặt lưng ốp hồng, cụm camera, tim nhỏ.
+  void _phone() {
+    _shape(_phonePath(), CharacterPainter.blush, seed: 267, width: 1.9);
+    _shape(
+        Path()
+          ..addRRect(RRect.fromLTRBR(
+              79.2, 69.8, 85.4, 76, const Radius.circular(1.6))),
+        _ink2k,
+        seed: 268,
+        width: 0.8);
+    for (final (x, y) in const [(81.0, 71.6), (83.7, 74.2)]) {
+      _fill(_oval(x, y, 0.95, 0.95), _white);
+    }
+    _fill(_heart(84, 80, 2), _heartRed);
   }
 
   static Path _toteBag() => Path()
@@ -2968,6 +3440,8 @@ class _Drawer {
         _shoppingBag();
       case Prop.plush:
         _plush();
+      case Prop.phone:
+        _phone();
     }
   }
 
@@ -2976,7 +3450,27 @@ class _Drawer {
     for (final a in [rig.left, rig.right]) {
       if (a.pocket) continue;
       final p = _o(a.hand);
-      _shape(_oval(p.dx, p.dy, 4.4, 4.2), _skin, seed: 180, width: 2);
+      if (a.open) {
+        _shape(_openHand(p), _skin, seed: 181, width: 1.8);
+      } else {
+        _shape(_oval(p.dx, p.dy, 4.4, 4.2), _skin, seed: 180, width: 2);
+      }
     }
+  }
+
+  /// Bàn tay xòe: 4 ngón + ngón cái hướng về phía mặt.
+  static Path _openHand(Offset p) {
+    var hand = _oval(p.dx, p.dy, 4.6, 4.4);
+    for (final (deg, len) in const [
+      (-152.0, 8.0),
+      (-118.0, 9.4),
+      (-84.0, 9.6),
+      (-50.0, 8.6),
+      (4.0, 7.2),
+    ]) {
+      final tip = p + Offset.fromDirection(deg * math.pi / 180, len);
+      hand = Path.combine(PathOperation.union, hand, _capsule(p, tip, 1.8));
+    }
+    return hand;
   }
 }

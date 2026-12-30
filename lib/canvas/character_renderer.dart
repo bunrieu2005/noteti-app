@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
+import '../character/character_geometry.dart';
 import '../geometry/algebra_layout.dart';
 import '../models/character_element.dart';
 import '../models/text_node.dart';
@@ -39,8 +40,9 @@ abstract final class CharacterRenderer {
     // Đuôi chỉ xuống đỉnh đầu nhân vật.
     final head = l.design((50, 8, 0, 0));
     final right = e.bubbleRight;
-    final baseA = body.left + body.width * (right ? 0.5 : 0.36);
-    final baseB = body.left + body.width * (right ? 0.64 : 0.5);
+    // Gốc đuôi bám theo nhân vật, không trôi khi bong bóng giãn.
+    final baseA = l.character.x + l.character.w * (right ? 0.46 : 0.411);
+    final baseB = l.character.x + l.character.w * (right ? 0.589 : 0.54);
     final tip = Offset(
       head.x + (right ? 1 : -1) * l.character.w * 0.08,
       math.max(body.bottom + sw * 2, head.y - l.character.h * 0.02),
@@ -53,7 +55,7 @@ abstract final class CharacterRenderer {
           (baseB + tip.dx) / 2, body.bottom, baseB, body.bottom - sw)
       ..close();
     final rr = RRect.fromRectAndRadius(
-        body, Radius.circular(math.min(body.height, body.width) * 0.42));
+        body, Radius.circular(CharacterGeometry.bubbleHeight * 0.42 * l.scale));
     final shape = Path.combine(PathOperation.union, Path()..addRRect(rr), tail);
     canvas
       ..drawPath(shape.shift(Offset(sw * 0.4, sw * 0.8)),
@@ -69,44 +71,96 @@ abstract final class CharacterRenderer {
             ..isAntiAlias = true);
     final text = e.bubble ?? '';
     if (hideText) return;
-    final inner = body.deflate(body.height * 0.12);
-    if (text.trim().isEmpty) {
-      // Bong bóng trống: dấu "…" mờ gợi ý gõ chữ.
-      _text(canvas, '…', inner, l.bubbleFontSize,
-          CharacterPainter.outline.withValues(alpha: 0.35));
-      return;
+    final t = l.bubbleText;
+    final empty = text.trim().isEmpty;
+    // Bong bóng trống: dấu "…" mờ gợi ý gõ chữ.
+    final shown = empty ? '…' : text;
+    final fs = bubbleTextSize(e);
+    final width = math.max(1.0, t.w);
+    final color = CharacterPainter.outline.withValues(alpha: empty ? 0.35 : 1);
+    var tp = _painter(shown, fs, e.bubbleFont, color: color)
+      ..layout(maxWidth: width);
+    if (tp.height > t.h + _slack * fs) {
+      // Thu nhỏ hết mức vẫn chưa vừa → cắt bớt dòng.
+      final lines = (t.h / (fs * CharacterGeometry.bubbleLineHeight)).floor();
+      tp.dispose();
+      tp = _painter(shown, fs, e.bubbleFont,
+          color: color, maxLines: math.max(1, lines))
+        ..layout(maxWidth: width);
     }
-    _text(canvas, text, inner, l.bubbleFontSize, CharacterPainter.outline);
+    tp
+      ..paint(canvas, Offset(t.cx - tp.width / 2, t.cy - tp.height / 2))
+      ..dispose();
   }
 
-  /// Chữ tay tối đa 2 dòng, thu nhỏ cho vừa khung.
-  static void _text(
-      Canvas canvas, String s, Rect box, double fontSize, Color color) {
-    final (family, fallback) = ElementRenderer.fontFamilyOf(TextFont.hand);
-    TextPainter build(double fs) => TextPainter(
-          text: TextSpan(
-            text: s,
-            style: TextStyle(
-              fontSize: fs,
-              color: color,
-              fontFamily: family,
-              fontFamilyFallback: fallback,
-              fontWeight: FontWeight.w600,
-              height: 1.1,
-            ),
-          ),
-          textAlign: TextAlign.center,
-          textDirection: TextDirection.ltr,
-          maxLines: 2,
-          ellipsis: '…',
-        )..layout(maxWidth: math.max(1, box.width));
-    var fs = fontSize;
-    var tp = build(fs);
-    while (fs > 7 && (tp.height > box.height || tp.didExceedMaxLines)) {
-      fs *= 0.9;
-      tp = build(fs);
+  static TextStyle bubbleStyle(double fontSize, TextFont font,
+      {Color color = CharacterPainter.outline}) {
+    final (family, fallback) = ElementRenderer.fontFamilyOf(font);
+    return TextStyle(
+      fontSize: fontSize,
+      color: color,
+      fontFamily: family,
+      fontFamilyFallback: fallback,
+      fontWeight: FontWeight.w600,
+      height: CharacterGeometry.bubbleLineHeight,
+    );
+  }
+
+  static TextPainter _painter(String s, double fontSize, TextFont font,
+          {Color color = CharacterPainter.outline, int? maxLines}) =>
+      TextPainter(
+        text:
+            TextSpan(text: s, style: bubbleStyle(fontSize, font, color: color)),
+        textAlign: TextAlign.center,
+        textDirection: TextDirection.ltr,
+        maxLines: maxLines,
+        ellipsis: maxLines == null ? null : '…',
+      );
+
+  /// Phần chữ được lấn vào lề (× cỡ chữ): chiều cao dòng bị làm tròn.
+  static const double _slack = 0.3;
+
+  /// Cỡ chữ trong bong bóng: chuẩn, thu nhỏ dần nếu chữ vẫn chưa vừa.
+  static double bubbleTextSize(CharacterElement e) {
+    final l = CharacterLayout(e);
+    final t = l.bubbleText;
+    final text = e.bubble ?? '';
+    var fs = l.bubbleFontSize;
+    final least = fs * 0.6;
+    while (fs > least) {
+      final tp = _painter(text, fs, e.bubbleFont)
+        ..layout(maxWidth: math.max(1, t.w));
+      final fits = tp.height <= t.h + _slack * fs;
+      tp.dispose();
+      if (fits) break;
+      fs *= 0.94;
     }
-    tp.paint(canvas,
-        Offset(box.center.dx - tp.width / 2, box.center.dy - tp.height / 2));
+    return math.max(fs, least);
+  }
+
+  /// Bong bóng giãn theo [text]: rộng ra tới khi chữ còn 2 dòng, hết cỡ
+  /// ngang mới cao thêm, dừng ở giới hạn. Nhân vật đứng yên; khung không
+  /// rộng quá [maxFrame].
+  static CharacterElement fitBubble(
+      CharacterElement e, String text, TextFont font, double maxFrame) {
+    const minW = CharacterGeometry.bubbleWidth;
+    const minH = CharacterGeometry.bubbleHeight;
+    // Đo phóng to 10 lần cho khớp mọi mức zoom.
+    const k = 10.0;
+    const pad = 2 * CharacterGeometry.bubblePadX + 1;
+    final maxW = e.maxBubbleWidth(maxFrame);
+    final tp = _painter(text, CharacterGeometry.bubbleFont * k, font);
+    var w = minW;
+    while (true) {
+      tp.layout(maxWidth: (w - pad) * k);
+      final fits = tp.computeLineMetrics().length <= 2 &&
+          tp.minIntrinsicWidth <= (w - pad) * k;
+      if (fits || w >= maxW) break;
+      w = math.min(maxW, w + 8);
+    }
+    final h = (tp.height / k + 2 * CharacterGeometry.bubblePadY)
+        .clamp(minH, CharacterGeometry.bubbleMaxHeight);
+    tp.dispose();
+    return e.withBubbleLayout(text, font, w, h);
   }
 }

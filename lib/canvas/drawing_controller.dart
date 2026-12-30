@@ -21,6 +21,7 @@ import '../models/algebra/number_line.dart';
 import '../models/algebra/prob_tree.dart';
 import '../models/algebra/venn.dart';
 import '../models/array_element.dart';
+import '../models/character_element.dart';
 import '../models/code_block.dart';
 import '../models/element.dart';
 import '../models/image_element.dart';
@@ -38,6 +39,7 @@ import '../models/stroke.dart';
 import '../models/stroke_point.dart';
 import '../models/text_node.dart';
 import 'camera.dart';
+import 'character_renderer.dart';
 import 'code_block_renderer.dart';
 import 'commands.dart';
 import 'element_renderer.dart';
@@ -91,6 +93,7 @@ class TextEditSession {
     this.language,
     this.simIndex,
     this.algebraIndex,
+    this.isBubble = false,
   });
 
   final int id;
@@ -119,6 +122,10 @@ class TextEditSession {
   /// Đang sửa ô [cell] của đối tượng Đại số tại [algebraIndex].
   final int? algebraIndex;
 
+  /// Đang gõ trong bong bóng thoại của nhân vật (nhiều dòng, chọn được kiểu
+  /// chữ, khung giãn theo chữ).
+  final bool isBubble;
+
   bool get isCell =>
       arrayIndex != null || simIndex != null || algebraIndex != null;
   bool get isCode => language != null;
@@ -139,6 +146,7 @@ class TextEditSession {
         language: language,
         simIndex: simIndex,
         algebraIndex: algebraIndex,
+        isBubble: isBubble,
       );
 }
 
@@ -449,7 +457,7 @@ class DrawingController extends ChangeNotifier {
   /// thì kiểu cho chữ mới.
   TextFont get textFont {
     final s = textEdit.value;
-    if (s != null && !s.isCell && !s.isCode) return s.font;
+    if (s != null && (s.isBubble || !s.isCell && !s.isCode)) return s.font;
     return selectedText?.font ?? _textFont;
   }
 
@@ -457,6 +465,11 @@ class DrawingController extends ChangeNotifier {
   /// nhận, cùng bước Undo với nội dung) và cho khối chữ đang chọn (1 bước
   /// Undo riêng).
   set textFont(TextFont value) {
+    if (textEdit.value?.isBubble ?? false) {
+      // Chỉ đổi chữ trong bong bóng, không đổi kiểu cho chữ mới.
+      _layoutBubble(value);
+      return;
+    }
     _textFont = value;
     final s = textEdit.value;
     if (s != null && s.isCode) {
@@ -1070,6 +1083,11 @@ class DrawingController extends ChangeNotifier {
       return;
     }
     final algebraIndex = s.algebraIndex;
+    final bubble = _endBubbleEdit();
+    if (bubble != null && algebraIndex != null) {
+      _commitBubble(algebraIndex, bubble, s.font, text.trim());
+      return;
+    }
     if (algebraIndex != null && s.cell != null) {
       _commitAlgebraSlot(algebraIndex, s.cell!, text.trim());
       return;
@@ -1378,6 +1396,10 @@ class DrawingController extends ChangeNotifier {
   /// Quét tô lưới xúc xắc.
   int? _paintIndex;
   DiceGrid? _paintOriginal;
+
+  /// Nhân vật trước khi gõ bong bóng (khung giãn trực tiếp khi gõ; xác nhận
+  /// xong mới ghi 1 bước Undo).
+  CharacterElement? _bubbleOriginal;
   bool _paintOn = true;
 
   /// Chữ, ảnh và mẫu hình học chọn được (Array / nét / hình có thao tác
@@ -2149,6 +2171,7 @@ class DrawingController extends ChangeNotifier {
   /// Thay toàn bộ cuốn vở (Bảng mới / Mở file). Lịch sử Undo đi theo
   /// từng [PageDocument] (trang mới tạo → lịch sử rỗng).
   void loadPages(List<PageDocument> pages, {int activePage = 0}) {
+    _endBubbleEdit();
     textEdit.value = null;
     active
       ..clear()

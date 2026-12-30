@@ -77,8 +77,8 @@ class BoardViewport extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Thả nhân vật (kéo từ bảng Nhân vật / góc bảng) → chèn đúng
-              // chỗ thả.
+              // Thả nhân vật (kéo từ bảng Nhân vật / góc bảng) ở bất kỳ
+              // đâu → chèn đúng chỗ thả.
               DragTarget<CharacterSpec>(
                 onWillAcceptWithDetails: (_) => !c.overview,
                 onAcceptWithDetails: (d) {
@@ -207,10 +207,6 @@ class BoardViewport extends StatelessWidget {
               ),
               // Nhân vật trang trí ở góc bảng.
               CharacterCorner(
-                  settings: settings,
-                  files: files,
-                  boardWidth: constraints.maxWidth),
-              CharacterCornerTargets(
                   settings: settings,
                   files: files,
                   boardWidth: constraints.maxWidth),

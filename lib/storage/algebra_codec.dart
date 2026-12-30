@@ -1,3 +1,4 @@
+import '../character/character_geometry.dart';
 import '../character/character_spec.dart';
 import '../models/algebra/algebra_element.dart';
 import '../models/algebra/contingency_table.dart';
@@ -11,6 +12,7 @@ import '../models/algebra/urn_model.dart';
 import '../models/algebra/variation_table.dart';
 import '../models/algebra/venn.dart';
 import '../models/character_element.dart';
+import '../models/text_node.dart';
 
 /// Mã hóa / giải mã đối tượng Đại số trong file .noteti
 /// (`{"type": "algebra", "kind": …}`).
@@ -84,6 +86,8 @@ Map<String, Object?> encodeAlgebra(AlgebraElement e) {
       m['spec'] = c.spec.toJson();
       if (c.bubble != null) m['bubble'] = c.bubble;
       m['bubbleRight'] = c.bubbleRight;
+      if (c.bubble != null) m['bubbleSize'] = [c.bubbleWidth, c.bubbleHeight];
+      m['bubbleFont'] = c.bubbleFont.name;
     case NumberLineElement n:
       m['labels'] = n.labels;
       m['marks'] = n.marks;
@@ -259,6 +263,13 @@ AlgebraElement decodeAlgebra(Map<String, Object?> m) {
         b: m['b'] is String ? m['b']! as String : '1',
       );
     case 'character':
+      // File cũ không có cỡ / kiểu chữ bong bóng → cỡ gốc, chữ viết tay.
+      final size = _list(m['bubbleSize']);
+      double side(int i, double lo, double hi) {
+        final v = i < size.length ? size[i] : null;
+        return v is num ? v.toDouble().clamp(lo, hi) : lo;
+      }
+
       return CharacterElement(
         x: x,
         y: y,
@@ -267,6 +278,13 @@ AlgebraElement decodeAlgebra(Map<String, Object?> m) {
         spec: CharacterSpec.fromJson(m['spec']),
         bubble: m['bubble'] is String ? m['bubble']! as String : null,
         bubbleRight: m['bubbleRight'] != false,
+        bubbleWidth: side(
+            0, CharacterGeometry.bubbleWidth, CharacterGeometry.bubbleMaxWidth),
+        bubbleHeight: side(1, CharacterGeometry.bubbleHeight,
+            CharacterGeometry.bubbleMaxHeight),
+        bubbleFont: m['bubbleFont'] is String
+            ? TextFont.byName(m['bubbleFont'])
+            : TextFont.hand,
       );
     case 'number-line':
       final n = _list(m['labels'])

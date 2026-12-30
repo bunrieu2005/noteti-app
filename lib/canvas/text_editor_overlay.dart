@@ -4,8 +4,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../character/character_geometry.dart';
 import '../models/text_node.dart';
 import '../ui/board_theme.dart';
+import 'character_painter.dart';
+import 'character_renderer.dart';
 import 'code_editor_overlay.dart';
 import 'drawing_controller.dart';
 import 'element_renderer.dart';
@@ -14,6 +17,8 @@ import 'element_renderer.dart';
 ///
 /// - Chữ tự do: nhiều dòng; Esc hoặc bấm ra ngoài → xác nhận.
 /// - Ô Array: một dòng, căn giữa ô; Enter / Esc / bấm ra ngoài → xác nhận.
+/// - Bong bóng thoại: tự xuống dòng, khung giãn theo chữ; Enter / Esc / bấm
+///   ra ngoài → xác nhận.
 /// - Khối code: xem [CodeEditBox].
 ///
 /// Phải đặt NGOÀI vùng phím tắt của bảng để gõ "r", "a"... không đổi công cụ.
@@ -62,6 +67,7 @@ class TextEditorOverlay extends StatelessWidget {
                         ? Size(session.boxWidth * cam.scale,
                             session.boxHeight * cam.scale)
                         : null,
+                    bubble: session.isBubble,
                   );
             return Stack(
               clipBehavior: Clip.none,
@@ -84,6 +90,7 @@ class _TextBox extends StatefulWidget {
     required this.wrapWidth,
     required this.color,
     this.cellSize,
+    this.bubble = false,
   });
 
   final DrawingController controller;
@@ -97,6 +104,9 @@ class _TextBox extends StatefulWidget {
 
   /// Kích thước ô Array trên màn hình (null = chữ tự do).
   final Size? cellSize;
+
+  /// Bong bóng thoại của nhân vật.
+  final bool bubble;
 
   @override
   State<_TextBox> createState() => _TextBoxState();
@@ -145,7 +155,36 @@ class _TextBoxState extends State<_TextBox> {
     final cell = widget.cellSize;
 
     final Widget editor;
-    if (cell != null) {
+    if (cell != null && widget.bubble) {
+      editor = SizedBox(
+        // Chừa chỗ con trỏ để chữ xuống dòng đúng như khi vẽ.
+        width: cell.width + _caretMargin,
+        height: cell.height,
+        child: Center(
+          child: TextField(
+            controller: input,
+            focusNode: _focus,
+            maxLines: null,
+            // Không phải ô "multiline" → Enter là xác nhận.
+            keyboardType: TextInputType.text,
+            textInputAction: TextInputAction.done,
+            inputFormatters: [
+              LengthLimitingTextInputFormatter(
+                  CharacterGeometry.bubbleMaxChars),
+            ],
+            textAlign: TextAlign.center,
+            style: CharacterRenderer.bubbleStyle(screenFontSize, widget.font),
+            strutStyle: StrutStyle.disabled,
+            cursorWidth: _cursorWidth,
+            // Giấy bong bóng luôn trắng, không theo theme.
+            cursorColor: CharacterPainter.outline,
+            decoration: const InputDecoration.collapsed(hintText: ''),
+            onSubmitted: (_) => widget.controller.commitTextEdit(),
+            onTapOutside: (_) => _focus.unfocus(),
+          ),
+        ),
+      );
+    } else if (cell != null) {
       editor = SizedBox(
         width: cell.width,
         height: cell.height,
