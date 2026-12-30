@@ -20,6 +20,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Ảnh vẽ tay của nhân vật (đè lên bản vẽ code): <id-mẫu>.png
+  assets:
+    - assets/characters/
 
   # Font cho công cụ Chữ (noteti tự dùng font hệ thống thay thế khi chưa có):
   #   assets/fonts/BeVietnamPro-Regular.ttf  — "Thường"  (Google Fonts, OFL)

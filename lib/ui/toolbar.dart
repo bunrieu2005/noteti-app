@@ -8,6 +8,7 @@ import 'app_settings.dart';
 import 'line_style_popover.dart';
 import 'pen_options.dart';
 import 'programming_panel.dart';
+import 'stroke_icons.dart';
 import 'math_picker.dart';
 import 'theme/noteti_theme.dart';
 import 'theme/themes.dart';
@@ -112,6 +113,16 @@ class Toolbar extends StatelessWidget {
                     tooltip: ToolSpec.of(DrawingTool.shape).tooltip,
                     selected: c.tool == DrawingTool.shape,
                     onPressed: () => openMathLibrary(context, files),
+                  ),
+                  ListenableBuilder(
+                    listenable: files.characterStudio,
+                    builder: (context, _) => _ToolButton(
+                      icon: const StrokeIcon(StrokeGlyph.character, size: 22),
+                      tooltip: 'Nhân vật (C) — chibi Nò / Tí: kéo thả vào '
+                          'trang, bong bóng thoại, trang trí góc bảng',
+                      selected: files.characterStudio.isOpen,
+                      onPressed: files.characterStudio.toggle,
+                    ),
                   ),
                   const _Separator(),
                   // Điều hướng.

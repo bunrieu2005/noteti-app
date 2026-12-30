@@ -176,6 +176,7 @@ class _ProgrammingPanel extends StatelessWidget {
                 ? item.title
                 : '${item.title} ($shortcut)',
         // Đóng bảng, trả lệnh về cho [openProgrammingPanel] chạy sau.
+        outlined: true,
         onPressed: soon ? null : () => Navigator.of(context).pop(onTap),
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Row(
@@ -192,7 +193,7 @@ class _ProgrammingPanel extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.bold),
+                        fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -220,28 +221,22 @@ class _ProgrammingPanel extends StatelessWidget {
           children: tiles,
         );
 
-    final retro = t.radius == 0;
     return DecoratedBox(
-      // Retro: bóng cứng lệch; theme bo góc: bóng mềm.
       decoration: BoxDecoration(
         borderRadius: t.borderRadius,
         boxShadow: [
-          retro
-              ? BoxShadow(
-                  color: t.border.withValues(alpha: 0.35),
-                  offset: const Offset(4, 4),
-                )
-              : const BoxShadow(
-                  color: Color(0x33000000),
-                  blurRadius: 16,
-                  offset: Offset(0, 4),
-                ),
+          t.soft?.popupShadow ??
+              const BoxShadow(
+                color: Color(0x33000000),
+                blurRadius: 16,
+                offset: Offset(0, 4),
+              ),
         ],
       ),
       child: Material(
-        color: t.frame,
+        color: t.popupColor,
         shape: RoundedRectangleBorder(
-            side: t.borderSide, borderRadius: t.borderRadius),
+            side: t.popupSide, borderRadius: t.borderRadius),
         clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -301,7 +296,7 @@ class _Header extends StatelessWidget {
               style: TextStyle(
                 color: theme.text,
                 fontSize: 13,
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
@@ -310,7 +305,7 @@ class _Header extends StatelessWidget {
             height: 20,
             tooltip: 'Đóng (Esc)',
             onPressed: () => Navigator.of(context).pop(),
-            child: const Icon(Icons.close, size: 14),
+            child: const Icon(Icons.close_rounded, size: 14),
           ),
         ],
       ),
@@ -335,7 +330,7 @@ class _SectionTitle extends StatelessWidget {
             style: TextStyle(
               color: theme.mutedText,
               fontSize: 11,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w600,
               letterSpacing: 0.3,
             ),
           ),

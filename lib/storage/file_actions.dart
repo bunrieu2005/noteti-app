@@ -13,10 +13,13 @@ import '../canvas/drawing_controller.dart';
 import '../canvas/element_renderer.dart';
 import '../canvas/image_cache.dart';
 import '../canvas/page_layout.dart';
+import '../character/character_spec.dart';
+import '../character/character_studio.dart';
 import '../code/code_highlighter.dart';
 import '../geometry/image_geometry.dart';
 import '../geometry/math_stamps/catalog.dart';
 import '../models/algebra/algebra_element.dart';
+import '../models/character_element.dart';
 import '../models/code_block.dart';
 import '../models/image_element.dart';
 import '../models/math_stamp.dart';
@@ -52,6 +55,9 @@ class FileActions extends ChangeNotifier {
   final DrawingController controller;
   final AppSettings settings;
 
+  /// Bảng "Nhân vật" (không modal) — mở từ thanh công cụ / menu / thanh nổi.
+  final CharacterStudio characterStudio = CharacterStudio();
+
   ConfirmCallback confirm = (_) async => true;
   NotifyCallback notify = (_, {error = false}) {};
 
@@ -68,12 +74,12 @@ class FileActions extends ChangeNotifier {
   /// Có thay đổi chưa lưu ra file.
   bool get dirty => _dirty;
 
-  /// Tên hiển thị: "bai-giang.noteti" hoặc "Bảng chưa đặt tên", kèm "•" nếu
+  /// Tên hiển thị: "bai-giang.noteti" hoặc "Bảng chưa đặt tên", kèm "*" nếu
   /// có thay đổi chưa lưu.
   String get title {
     final f = _file;
     final name = f == null ? 'Bảng chưa đặt tên' : f.pathSegments.last;
-    return _dirty ? '$name •' : name;
+    return _dirty ? '$name *' : name;
   }
 
   // ------------------------------------------------------ Khởi động
@@ -119,6 +125,7 @@ class FileActions extends ChangeNotifier {
     _autosaveTimer?.cancel();
     controller.revision.removeListener(_onContentChanged);
     settings.removeListener(_scheduleAutosave);
+    characterStudio.dispose();
     super.dispose();
   }
 
@@ -501,6 +508,41 @@ class FileActions extends ChangeNotifier {
         .moveTo(c.dx - e.width / 2, c.dy - e.height / 2));
   }
 
+  /// Chèn nhân vật [spec]. [world]: điểm thả (tọa độ tài liệu, kéo từ bảng
+  /// Nhân vật / góc bảng) — nhân vật đặt giữa điểm đó, trên trang chứa
+  /// điểm; null → giữa phần trang đang nhìn.
+  void insertCharacter(CharacterSpec spec, {Offset? world}) {
+    controller.commitTextEdit();
+    controller.overview = false;
+    var page = controller.activePageIndex;
+    Offset center;
+    if (world != null) {
+      final layout = controller.layout;
+      page = layout.pageAt(world) ?? layout.nearestPage(world.dy);
+      if (!controller.setActivePage(page)) return;
+      center = world - layout.origin(page);
+    } else {
+      center = _visibleCenterOf(page);
+    }
+    final e = CharacterElement.create(spec);
+    controller.insertAlgebra(
+        e.moveTo(center.dx - e.width / 2, center.dy - e.height / 2));
+  }
+
+  /// Áp [spec] cho nhân vật [index] trên trang (1 bước Undo). Trả về false
+  /// nếu phần tử đó không còn là nhân vật (đã xóa / hoàn tác).
+  bool updateCharacter(int index, CharacterSpec spec) {
+    final els = controller.elements;
+    if (index < 0 || index >= els.length) return false;
+    final e = els[index];
+    if (e is! CharacterElement) return false;
+    if (e.spec == spec) return true;
+    controller.select(index);
+    controller
+        .updateSelectedAlgebra((e) => (e as CharacterElement).withSpec(spec));
+    return true;
+  }
+
   /// Hộp thoại Mô phỏng → chèn [sim] vào giữa phần trang đang nhìn (tự
   /// thu nhỏ / kẹp cho vừa trang).
   void insertSim(SimElement sim) {
@@ -584,6 +626,7 @@ class FileActions extends ChangeNotifier {
       themeId: settings.theme.id,
       background: settings.background,
       showIndices: settings.showIndices,
+      corner: settings.corner,
       session: session,
     );
   }
@@ -599,6 +642,8 @@ class FileActions extends ChangeNotifier {
       if (bg != null) settings.background = bg;
       final idx = doc.showIndices;
       if (idx != null && idx != settings.showIndices) settings.toggleIndices();
+      final corner = doc.corner;
+      if (corner != null) settings.corner = corner;
     } finally {
       _applying = false;
     }

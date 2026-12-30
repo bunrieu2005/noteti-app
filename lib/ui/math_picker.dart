@@ -6,6 +6,7 @@ import '../canvas/stamp_renderer.dart';
 import '../geometry/math_stamps/catalog.dart';
 import '../storage/file_actions.dart';
 import 'algebra/algebra_actions.dart';
+import 'classic/retro_box.dart';
 import 'theme/noteti_theme.dart';
 
 /// Hai nhánh của bảng "Toán".
@@ -106,9 +107,16 @@ class _MathPickerDialogState extends State<MathPickerDialog> {
     final query = _search.text.trim();
     final results = query.isEmpty ? null : _results(query);
 
+    // Theme "mềm": PopupSurface tự vẽ nền, viền và bóng.
+    final soft = NotetiThemeData.of(context).soft != null;
+    Widget surface(Widget child) =>
+        soft ? PopupSurface(elevation: 0, child: child) : child;
     return Dialog(
       insetPadding: const EdgeInsets.all(24),
-      child: ConstrainedBox(
+      backgroundColor: soft ? Colors.transparent : null,
+      elevation: soft ? 0 : null,
+      shape: soft ? const RoundedRectangleBorder() : null,
+      child: surface(ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: 860,
           maxHeight: size.height * 0.9,
@@ -198,7 +206,7 @@ class _MathPickerDialogState extends State<MathPickerDialog> {
                   child: results.isEmpty
                       ? Center(
                           child: Text('Không có mục nào khớp "$query"',
-                              style: TextStyle(color: scheme.outline)),
+                              style: TextStyle(color: scheme.onSurfaceVariant)),
                         )
                       : ListView(
                           padding: const EdgeInsets.all(16),
@@ -215,7 +223,7 @@ class _MathPickerDialogState extends State<MathPickerDialog> {
               ),
           ],
         ),
-      ),
+      )),
     );
   }
 
@@ -273,6 +281,51 @@ class _BranchButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = NotetiThemeData.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final fg = selected ? t.onAccent : t.text;
+    final content = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(
+          branch == MathBranch.algebra
+              ? Icons.calculate_outlined
+              : Icons.category_outlined,
+          size: 20,
+          color: fg,
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                branch.title,
+                style: TextStyle(
+                    color: fg, fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              Text(
+                branch.subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: selected && t.soft != null ? fg : t.mutedText,
+                    fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (t.soft != null) {
+      return RetroButton(
+        height: 48,
+        selected: selected,
+        outlined: true,
+        onPressed: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: content,
+      );
+    }
     final shape = RoundedRectangleBorder(
       borderRadius: t.borderRadius,
       side: selected
@@ -287,40 +340,7 @@ class _BranchButton extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                branch == MathBranch.algebra
-                    ? Icons.calculate_outlined
-                    : Icons.category_outlined,
-                size: 20,
-                color: t.text,
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      branch.title,
-                      style: TextStyle(
-                        color: t.text,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      branch.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: t.mutedText, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          child: content,
         ),
       ),
     );
@@ -479,6 +499,34 @@ class _Tile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
+    final content = Column(
+      children: [
+        Expanded(child: preview),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 30,
+          child: Text(
+            name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: small?.copyWith(height: 1.15),
+          ),
+        ),
+      ],
+    );
+    const padding = EdgeInsets.fromLTRB(6, 6, 6, 4);
+    if (NotetiThemeData.of(context).soft != null) {
+      return RetroButton(
+        width: width,
+        height: 134,
+        outlined: true,
+        tooltip: tooltip,
+        onPressed: onTap,
+        padding: padding,
+        child: content,
+      );
+    }
     return Tooltip(
       message: tooltip,
       waitDuration: const Duration(milliseconds: 600),
@@ -494,25 +542,7 @@ class _Tile extends StatelessWidget {
           child: SizedBox(
             width: width,
             height: 134,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
-              child: Column(
-                children: [
-                  Expanded(child: preview),
-                  const SizedBox(height: 4),
-                  SizedBox(
-                    height: 30,
-                    child: Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: small?.copyWith(height: 1.15),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            child: Padding(padding: padding, child: content),
           ),
         ),
       ),

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../canvas/drawing_controller.dart';
 import '../models/shape.dart';
 import 'eraser_icon.dart';
+import 'stroke_icons.dart';
 
 /// Mô tả một công cụ vẽ — dùng chung cho thanh nổi và cột công cụ retro.
 class ToolSpec {
@@ -73,43 +74,6 @@ class ToolSpec {
   ];
 }
 
-/// Gợi ý thao tác ngắn theo công cụ đang chọn (status bar).
-String toolHint(DrawingController c) {
-  if (c.overview) {
-    return 'Tổng quan — bấm một trang để mở · Esc hoặc nút Tổng quan để quay lại viết';
-  }
-  if (c.isEditingCode) {
-    return 'Đang gõ code — Tab: 4 dấu cách · Enter giữ thụt lề · Esc hoặc bấm ra ngoài để xong';
-  }
-  if (c.isEditingText) {
-    return 'Đang gõ chữ — Esc hoặc bấm ra ngoài để xong';
-  }
-  final smart = c.smartShape;
-  return switch (c.tool) {
-    DrawingTool.pen => smart
-        ? 'Giữ yên cuối nét để nắn hình · Kẻ vạch dọc qua khung chữ nhật để tạo Array'
-        : 'Vẽ tự do · Bật Nắn nét (S) để tự nắn hình và tạo Array',
-    DrawingTool.eraser =>
-      'Quét qua nét để xóa cả nét (chữ & ảnh không bị tẩy — chọn rồi Delete) · Đầu tẩy của bút luôn là tẩy',
-    DrawingTool.text =>
-      'Bấm để gõ chữ · Kéo chữ có sẵn để di chuyển · Bấm đúp ô Array để nhập giá trị',
-    DrawingTool.code =>
-      'Bấm để gõ code · Ctrl+V dán code (tự nhận C / C++ / Python) · Bấm đúp khối code để sửa',
-    DrawingTool.line =>
-      '${c.lineStyle.label}: kéo để vẽ, vẽ liên tiếp được nhiều nét · Giữ Shift '
-          'bắt góc 0°, 30°, 45°, 60°, 90°… · Bấm lại nút Đường để đổi kiểu',
-    DrawingTool.shape => c.drawStamp == null
-        ? 'Chọn hình trong bảng Toán → Hình học (M)'
-        : '${c.drawStamp!.name}: kéo từ góc này sang góc kia để vẽ · Shift: '
-            'tỉ lệ chuẩn · Bấm 1 cái: cỡ mặc định · Kéo tay nắm hình vừa vẽ để '
-            'chỉnh',
-    DrawingTool.select =>
-      'Bấm vào chữ / code / ảnh / hình học để chọn · Kéo để di chuyển · Kéo góc để đổi cỡ · Delete để xóa · M: thư viện hình học',
-    DrawingTool.hand =>
-      'Kéo để di chuyển bảng · Hoặc giữ Space / chuột giữa · Ctrl + cuộn để zoom',
-  };
-}
-
 /// Icon kiểu đường: nét liền / đứt, mũi tên 1 hoặc 2 đầu — vẽ chéo lên.
 class LineStyleIcon extends StatelessWidget {
   const LineStyleIcon(this.style, {super.key, this.size});
@@ -139,12 +103,12 @@ class _LineStylePainter extends CustomPainter {
     final s = size.width;
     final a = Offset(s * 0.18, s * 0.82);
     final b = Offset(s * 0.82, s * 0.18);
-    final w = math.max(1.5, s * 0.085);
+    const w = StrokeIcon.strokeWidth;
     final paint = Paint()
       ..color = color
       ..strokeWidth = w
       ..style = PaintingStyle.stroke
-      ..strokeCap = style.isDashed ? StrokeCap.butt : StrokeCap.round
+      ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final u = (b - a) / (b - a).distance;
     final head = s * 0.26;
@@ -153,7 +117,8 @@ class _LineStylePainter extends CustomPainter {
     final start = style.startArrow ? a + u * (w * 0.8) : a;
     if (style.isDashed) {
       final len = (end - start).distance;
-      final dash = s * 0.16, gap = s * 0.1;
+      // Đầu tròn dài thêm nửa nét mỗi phía → vạch ngắn, khe rộng hơn.
+      final dash = s * 0.1, gap = s * 0.19;
       for (var d = 0.0; d < len; d += dash + gap) {
         canvas.drawLine(
             start + u * d, start + u * math.min(d + dash, len), paint);
@@ -169,7 +134,7 @@ class _LineStylePainter extends CustomPainter {
           ..moveTo(base.dx + n.dx * head * 0.5, base.dy + n.dy * head * 0.5)
           ..lineTo(tip.dx, tip.dy)
           ..lineTo(base.dx - n.dx * head * 0.5, base.dy - n.dy * head * 0.5),
-        paint..strokeCap = StrokeCap.round,
+        paint,
       );
     }
 

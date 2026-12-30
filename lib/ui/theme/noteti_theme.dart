@@ -5,12 +5,38 @@ import '../board_theme.dart';
 
 /// Kiểu bố cục khung giao diện.
 enum NotetiLayout {
-  /// Khung cửa sổ retro: title bar · menu bar · cột công cụ · khung canvas ·
-  /// bảng màu · status bar.
+  /// Khung cửa sổ retro: menu bar · cột công cụ · khung canvas ·
+  /// bảng màu.
   classicFrame,
 
   /// Canvas tràn màn hình + thanh công cụ nổi tối giản.
   floating,
+}
+
+/// Lớp "mềm" của khung giao diện: nút nghỉ trong suốt, bảng nổi có bóng
+/// nhẹ. Theme không khai báo thì giữ nút có viền và bóng Material như cũ.
+@immutable
+class SoftChrome {
+  const SoftChrome({
+    required this.hover,
+    required this.activeBorder,
+    required this.onAccent,
+    required this.popup,
+    required this.popupBorder,
+    required this.popupShadow,
+  });
+
+  /// Nền nút khi rê chuột.
+  final Color hover;
+
+  /// Viền mảnh và chữ / icon của nút đang chọn (nền là màu nhấn).
+  final Color activeBorder;
+  final Color onAccent;
+
+  /// Nền, viền, bóng của bảng nổi (menu, hộp thoại, thanh nổi...).
+  final Color popup;
+  final Color popupBorder;
+  final BoxShadow popupShadow;
 }
 
 /// Cấu hình một theme của noteti — chỉ là dữ liệu, không cần ảnh hay package.
@@ -37,6 +63,7 @@ class NotetiThemeData extends ThemeExtension<NotetiThemeData> {
     this.radius = 12,
     this.fontFamily,
     this.fontFamilyFallback,
+    this.soft,
   });
 
   /// Khóa ổn định (sau này dùng để lưu lựa chọn ra file).
@@ -48,7 +75,7 @@ class NotetiThemeData extends ThemeExtension<NotetiThemeData> {
   final NotetiLayout layout;
   final Brightness brightness;
 
-  /// Nền khung (title bar, menu, thanh dưới, cột công cụ).
+  /// Nền khung (menu, thanh dưới, cột công cụ).
   final Color frame;
 
   /// Nền nút / ô công cụ ở trạng thái thường.
@@ -63,7 +90,7 @@ class NotetiThemeData extends ThemeExtension<NotetiThemeData> {
   /// Màu chữ và icon.
   final Color text;
 
-  /// Chữ phụ (status bar, nút bị vô hiệu).
+  /// Chữ phụ (tên file, nút bị vô hiệu).
   final Color mutedText;
 
   /// Màu mặt bảng: nền canvas mặc định, lưới, vòng tẩy, đổi màu mực.
@@ -74,11 +101,14 @@ class NotetiThemeData extends ThemeExtension<NotetiThemeData> {
 
   final double borderWidth;
 
-  /// Bo góc chung — 0 = vuông sắc nét kiểu retro.
+  /// Bo góc chung của nút, ô màu, thẻ.
   final double radius;
 
   final String? fontFamily;
   final List<String>? fontFamilyFallback;
+
+  /// null = kiểu nút có viền, bảng nổi bóng Material.
+  final SoftChrome? soft;
 
   bool get isDark => brightness == Brightness.dark;
 
@@ -86,17 +116,26 @@ class NotetiThemeData extends ThemeExtension<NotetiThemeData> {
 
   BorderSide get borderSide => BorderSide(color: border, width: borderWidth);
 
-  /// Viền chìm của khung canvas: cạnh trên-trái tối, cạnh dưới-phải sáng.
-  Color get bevelShadow => border.withValues(alpha: 0.35);
-  Color get bevelLight => isDark
-      ? Colors.white.withValues(alpha: 0.12)
-      : Colors.white.withValues(alpha: 0.85);
+  /// Chữ / icon trên nền màu nhấn.
+  Color get onAccent => soft?.onAccent ?? text;
+
+  /// Viền đánh dấu đang chọn / đang rê chuột.
+  Color get activeBorder => soft?.activeBorder ?? border;
+
+  /// Viền nút đang chọn trên thanh nổi (null = không viền).
+  BorderSide? get activeSide =>
+      soft == null ? null : BorderSide(color: soft!.activeBorder);
+
+  Color get popupColor => soft?.popup ?? frame;
+  BorderSide get popupSide =>
+      soft == null ? borderSide : BorderSide(color: soft!.popupBorder);
 
   static NotetiThemeData of(BuildContext context) =>
       Theme.of(context).extension<NotetiThemeData>()!;
 
   /// [ThemeData] Material tương ứng: màu, bo góc, font cho menu/tooltip/nút.
   ThemeData toMaterialTheme() {
+    final soft = this.soft;
     final scheme = ColorScheme.fromSeed(
       seedColor: accent,
       brightness: brightness,
@@ -105,23 +144,30 @@ class NotetiThemeData extends ThemeExtension<NotetiThemeData> {
       onSurface: text,
       onSurfaceVariant: mutedText,
       secondaryContainer: accent,
-      onSecondaryContainer: text,
-      outline: border,
-      outlineVariant: border.withValues(alpha: 0.4),
+      onSecondaryContainer: onAccent,
+      outline: activeBorder,
+      outlineVariant: soft?.popupBorder ?? border.withValues(alpha: 0.4),
     );
     final shape = RoundedRectangleBorder(borderRadius: borderRadius);
     final boxedShape =
-        RoundedRectangleBorder(borderRadius: borderRadius, side: borderSide);
+        RoundedRectangleBorder(borderRadius: borderRadius, side: popupSide);
+    // Phủ lên nền bảng nổi ra đúng màu hồng phấn; phủ lên nút đang chọn thì
+    // không làm mất màu nhấn.
+    final softOverlay = WidgetStatePropertyAll(accent.withValues(alpha: 0.38));
+    // Material chỉ nhận màu bóng, không nhận BoxShadow → pha đậm hơn chút.
+    final softShadow = soft?.popupShadow.color.withValues(alpha: 0.4);
     final menuItemStyle = ButtonStyle(
       shape: WidgetStatePropertyAll(shape),
-      foregroundColor: WidgetStateProperty.resolveWith((states) =>
-          states.contains(WidgetState.disabled) ? mutedText : text),
-      iconColor: WidgetStateProperty.resolveWith((states) =>
-          states.contains(WidgetState.disabled) ? mutedText : text),
-      overlayColor: WidgetStatePropertyAll(accent.withValues(alpha: 0.55)),
+      foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled) ? mutedText : text),
+      iconColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled) ? mutedText : text),
+      overlayColor: soft != null
+          ? softOverlay
+          : WidgetStatePropertyAll(accent.withValues(alpha: 0.55)),
       minimumSize: const WidgetStatePropertyAll(Size(48, 30)),
-      padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 12)),
+      padding:
+          const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
       visualDensity: VisualDensity.compact,
     );
 
@@ -130,14 +176,14 @@ class NotetiThemeData extends ThemeExtension<NotetiThemeData> {
       fontFamily: fontFamily,
       fontFamilyFallback: fontFamilyFallback,
       scaffoldBackgroundColor: frame,
-      dividerColor: border.withValues(alpha: 0.4),
+      dividerColor: soft != null ? border : border.withValues(alpha: 0.4),
       extensions: <ThemeExtension<dynamic>>[this],
     );
     return base.copyWith(
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: text,
-          borderRadius: BorderRadius.circular(radius == 0 ? 0 : 4),
+          borderRadius: BorderRadius.circular(4),
         ),
         textStyle: TextStyle(color: frame, fontSize: 12),
         waitDuration: const Duration(milliseconds: 400),
@@ -153,28 +199,59 @@ class NotetiThemeData extends ThemeExtension<NotetiThemeData> {
       ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(button),
+          backgroundColor: WidgetStatePropertyAll(soft?.popup ?? button),
           surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-          elevation: WidgetStatePropertyAll(radius == 0 ? 0 : 3),
+          elevation: const WidgetStatePropertyAll(3),
+          shadowColor:
+              softShadow == null ? null : WidgetStatePropertyAll(softShadow),
           shape: WidgetStatePropertyAll(boxedShape),
           padding:
               const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 2)),
         ),
       ),
-      menuButtonTheme: MenuButtonThemeData(style: menuItemStyle),
+      menuButtonTheme: MenuButtonThemeData(
+        style: soft == null
+            ? menuItemStyle
+            : menuItemStyle.copyWith(
+                textStyle: WidgetStatePropertyAll(
+                  base.textTheme.labelLarge!.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
+                      letterSpacing: 0),
+                ),
+              ),
+      ),
+      dialogTheme: soft == null
+          ? null
+          : DialogThemeData(
+              backgroundColor: soft.popup,
+              surfaceTintColor: Colors.transparent,
+              elevation: 6,
+              shadowColor: softShadow,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(radius + 3),
+                side: popupSide,
+              ),
+            ),
       popupMenuTheme: PopupMenuThemeData(
         color: button,
         surfaceTintColor: Colors.transparent,
-        shape: radius == 0 ? boxedShape : null,
+        shape: soft != null ? boxedShape : null,
         textStyle: TextStyle(color: text),
       ),
-      iconButtonTheme: radius == 0
+      iconTheme: soft == null ? null : base.iconTheme.copyWith(color: text),
+      filledButtonTheme: soft == null
+          ? null
+          : FilledButtonThemeData(style: FilledButton.styleFrom(shape: shape)),
+      iconButtonTheme: soft != null
           ? IconButtonThemeData(
-              style: IconButton.styleFrom(shape: shape, foregroundColor: text))
+              style: IconButton.styleFrom(shape: shape, foregroundColor: text)
+                  .copyWith(overlayColor: softOverlay))
           : null,
-      textButtonTheme: radius == 0
+      textButtonTheme: soft != null
           ? TextButtonThemeData(
-              style: TextButton.styleFrom(shape: shape, foregroundColor: text))
+              style: TextButton.styleFrom(shape: shape, foregroundColor: text)
+                  .copyWith(overlayColor: softOverlay))
           : null,
     );
   }
@@ -202,6 +279,7 @@ class NotetiThemeData extends ThemeExtension<NotetiThemeData> {
       radius: radius,
       fontFamily: fontFamily,
       fontFamilyFallback: fontFamilyFallback,
+      soft: soft,
     );
   }
 

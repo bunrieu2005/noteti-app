@@ -15,8 +15,10 @@ import '../models/algebra/slot_box.dart';
 import '../models/algebra/urn_model.dart';
 import '../models/algebra/variation_table.dart';
 import '../models/algebra/venn.dart';
+import '../models/character_element.dart';
 import '../ui/board_theme.dart';
 import 'algebra_function_renderer.dart';
+import 'character_renderer.dart';
 import 'math_text_painter.dart';
 
 /// Màu dùng chung khi vẽ đối tượng Đại số.
@@ -74,6 +76,8 @@ abstract final class AlgebraRenderer {
         FunctionRenderer.paintVariation(canvas, t, c, hiddenSlot);
       case NumberLineElement n:
         FunctionRenderer.paintNumberLine(canvas, n, c, hiddenSlot);
+      case CharacterElement ch:
+        CharacterRenderer.paint(canvas, ch, hiddenSlot: hiddenSlot);
       default:
         // Loại từ bản mới hơn: khung chờ.
         canvas.drawRect(

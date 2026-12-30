@@ -1,4 +1,5 @@
-import 'dart:ui' show Brightness, Color, Offset;
+// ignore_for_file: deprecated_member_use
+import 'package:flutter/material.dart';
 
 import '../board_theme.dart';
 import 'noteti_theme.dart';
@@ -6,34 +7,47 @@ import 'noteti_theme.dart';
 /// Danh sách theme có sẵn. Thêm theme mới: khai báo 1 [NotetiThemeData] rồi
 /// đưa vào [all] — menu Theme tự hiện.
 abstract final class NotetiThemes {
-  /// Hồng pastel, viền nâu đen mảnh, góc vuông, bố cục khung retro.
+  /// Hồng pastel dịu, liền khối: nút nghỉ trong suốt, kẻ mảnh 1px, bo góc
+  /// nhẹ, chữ nâu mận; bố cục khung.
   static const NotetiThemeData pastelRetro = NotetiThemeData(
     id: 'pastel-retro',
     name: 'Pastel Retro',
     layout: NotetiLayout.classicFrame,
     brightness: Brightness.light,
-    frame: Color(0xFFF2CED4),
-    button: Color(0xFFF7DFE2),
-    accent: Color(0xFFE89EB0),
-    border: Color(0xFF4A3535),
-    text: Color(0xFF4A3535),
-    mutedText: Color(0xFF8C6B70),
-    borderWidth: 1.5,
-    radius: 0,
-    fontFamily: 'Consolas',
-    fontFamilyFallback: <String>['Courier New', 'monospace'],
+    frame: Color(0xFFF9ECEF),
+    button: Color(0xFFFCF3F5),
+    accent: Color(0xFFE8AFC0),
+    border: Color(0xFFDFC2C8),
+    text: Color(0xFF4A3036),
+    mutedText: Color(0xFF7D5D65),
+    radius: 5,
+    fontFamily: 'Segoe UI',
+    fontFamilyFallback: <String>['Inter', 'Roboto', 'sans-serif'],
+    soft: SoftChrome(
+      hover: Color(0xFFF3DCE2),
+      activeBorder: Color(0xFFC98A9D),
+      onAccent: Color(0xFF3D2229),
+      popup: Color(0xFFFCF3F5),
+      popupBorder: Color(0xFFDCC0C7),
+      popupShadow: BoxShadow(
+        color: Color(0x144A3036),
+        blurRadius: 12,
+        offset: Offset(0, 4),
+      ),
+    ),
     board: BoardPalette(
       dark: false,
-      background: Color(0xFFFFFBFC),
+      background: Color(0xFFFFFDFD),
       grid: Color(0xFFE9C3CA),
-      eraserRing: Color(0x994A3535),
-      // Trang giấy viền nâu mảnh + bóng cứng lệch kiểu retro.
-      desk: Color(0xFFEBD5D9),
-      pageLabel: Color(0xFF8C6B70),
-      pageBorder: Color(0xFF4A3535),
-      pageBorderWidth: 1.5,
-      pageShadow: Color(0xFFD7A9B3),
-      pageShadowOffset: Offset(5, 5),
+      eraserRing: Color(0x994A3036),
+      // Trang giấy trắng ấm tách khỏi nền hồng khói bằng kẻ mảnh + bóng nhẹ.
+      desk: Color(0xFFF1DFE3),
+      pageLabel: Color(0xFF7D5D65),
+      pageBorder: Color(0xFFDFC2C8),
+      pageBorderWidth: 1,
+      pageShadow: Color(0x144A3036),
+      pageShadowOffset: Offset(0, 4),
+      pageShadowBlur: 12,
       code: CodePalette.retro,
       sim: SimPalette.retro,
     ),

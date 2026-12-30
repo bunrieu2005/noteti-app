@@ -124,8 +124,9 @@ class _PageTileState extends State<_PageTile> {
     final c = widget.controller;
     final i = widget.index;
     final active = i == c.activePageIndex;
-    // Màu primary của theme: Pastel Retro → hồng đậm; Minimal → chàm.
-    final highlight = Theme.of(context).colorScheme.primary;
+    // Pastel Retro → hồng dâu của nút đang chọn; Minimal → chàm (primary).
+    final highlight =
+        t.soft?.activeBorder ?? Theme.of(context).colorScheme.primary;
     final canDelete = c.pageCount >= 2;
 
     return Semantics(
@@ -149,7 +150,7 @@ class _PageTileState extends State<_PageTile> {
                     color: active
                         ? highlight
                         : _hover
-                            ? t.border
+                            ? t.activeBorder
                             : t.border.withValues(alpha: 0.55),
                     width: active ? 3 : t.borderWidth,
                   ),
@@ -178,12 +179,20 @@ class _PageTileState extends State<_PageTile> {
                 Positioned(
                   right: 6,
                   top: 6,
-                  child: RetroButton(
-                    width: 24,
-                    height: 22,
-                    tooltip: 'Xóa trang ${i + 1}',
-                    onPressed: () => widget.files.deletePage(i),
-                    child: const Icon(Icons.delete_outline, size: 15),
+                  // Nền đặc: nút nằm đè lên nét vẽ của trang.
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: t.button,
+                      borderRadius: t.borderRadius,
+                    ),
+                    child: RetroButton(
+                      outlined: true,
+                      width: 24,
+                      height: 22,
+                      tooltip: 'Xóa trang ${i + 1}',
+                      onPressed: () => widget.files.deletePage(i),
+                      child: const Icon(Icons.delete_outline, size: 15),
+                    ),
                   ),
                 ),
             ],
@@ -243,7 +252,7 @@ class _AddPageTile extends StatelessWidget {
           onTap: onTap,
           child: CustomPaint(
             painter: _DashedRectPainter(
-              color: theme.border.withValues(alpha: 0.7),
+              color: theme.activeBorder.withValues(alpha: 0.7),
               width: math.max(1, theme.borderWidth),
               radius: math.min(theme.radius, 6),
             ),

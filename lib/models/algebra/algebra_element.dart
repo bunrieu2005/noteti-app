@@ -38,6 +38,9 @@ abstract class AlgebraElement extends CanvasElement {
   /// Tên hiển thị (thanh nổi, tooltip).
   String get title;
 
+  /// Kéo tay nắm luôn giữ tỉ lệ khung (nhân vật…); cạnh cũng co giãn đều.
+  bool get lockAspect => false;
+
   double get minWidth => 120;
   double get minHeight => 70;
 

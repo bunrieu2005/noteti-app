@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'stroke_icons.dart';
+
 /// Icon cục tẩy tối giản, vẽ bằng CustomPainter (theo màu của IconTheme).
 class EraserIcon extends StatelessWidget {
   const EraserIcon({super.key, this.size});
@@ -31,7 +33,7 @@ class _EraserPainter extends CustomPainter {
     final line = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.8
+      ..strokeWidth = StrokeIcon.strokeWidth * 24 / size.width
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round;
     final fill = Paint()..color = color;

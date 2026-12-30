@@ -5,7 +5,9 @@ import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
 
+import 'canvas/character_assets.dart';
 import 'canvas/drawing_controller.dart';
+import 'models/character_element.dart';
 import 'storage/file_actions.dart';
 import 'ui/algebra/algebra_actions.dart';
 import 'ui/app_settings.dart';
@@ -81,6 +83,8 @@ class _BoardScreenState extends State<BoardScreen> {
     // Bấm đúp đồ thị hàm số → hộp thoại sửa.
     _controller.onEditAlgebra = _editAlgebra;
     widget.settings.addListener(_onSettingsChanged);
+    // Ảnh PNG nhân vật vẽ tay: nạp sẵn để chèn vào là hiện ngay.
+    CharacterAssets.instance.preload();
     _files
       ..confirm = _confirm
       ..notify = _notify
@@ -97,6 +101,12 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   Future<void> _editAlgebra(int index) async {
+    final e = _controller.elements[index];
+    if (e is CharacterElement) {
+      // Bấm đúp nhân vật → mở bảng Nhân vật ở chế độ sửa.
+      _files.characterStudio.openEdit(index, e.spec);
+      return;
+    }
     await editAlgebraElement(context, _controller, index);
     _refocusBoard();
   }

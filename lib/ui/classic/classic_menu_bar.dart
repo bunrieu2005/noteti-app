@@ -4,11 +4,15 @@ import 'package:flutter/services.dart';
 
 import '../../canvas/camera.dart';
 import '../../canvas/drawing_controller.dart';
+import '../../character/character_presets.dart';
+import '../../character/corner_character.dart';
 import '../../storage/file_actions.dart';
 import '../../storage/png_exporter.dart';
 import '../app_settings.dart';
 import '../sim_picker.dart';
+import '../stroke_icons.dart';
 import '../math_picker.dart';
+import '../theme/noteti_theme.dart';
 import '../theme/themes.dart';
 import '../zoom_indicator.dart';
 import 'retro_box.dart';
@@ -49,7 +53,9 @@ class ClassicMenuBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final cam = c.camera;
+    // Hàng trên cùng (sát thanh tiêu đề của cửa sổ) → không kẻ viền trên.
     return RetroBar(
+      topBorder: false,
       child: ListenableBuilder(
         listenable: Listenable.merge(<Listenable>[controller, settings]),
         builder: (context, _) => LayoutBuilder(
@@ -58,6 +64,7 @@ class ClassicMenuBar extends StatelessWidget {
             return Row(
               children: [
                 Expanded(
+                  flex: 3,
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: MenuBar(
@@ -152,6 +159,15 @@ class ClassicMenuBar extends StatelessWidget {
                               ],
                               child: const Text('Mô phỏng cấu trúc dữ liệu'),
                             ),
+                            MenuItemButton(
+                              leadingIcon: const StrokeIcon(
+                                  StrokeGlyph.character,
+                                  size: 16),
+                              shortcut: const SingleActivator(
+                                  LogicalKeyboardKey.keyC),
+                              onPressed: _run(files.characterStudio.openNew),
+                              child: const Text('Nhân vật…'),
+                            ),
                             const Divider(height: 6),
                             MenuItemButton(
                               leadingIcon:
@@ -243,6 +259,20 @@ class ClassicMenuBar extends StatelessWidget {
                               onPressed: _run(() => c.overview = !c.overview),
                               child: const Text('Tổng quan trang'),
                             ),
+                            MenuItemButton(
+                              leadingIcon:
+                                  _check(settings.corner?.visible ?? false),
+                              onPressed: _run(() {
+                                final corner = settings.corner;
+                                settings.corner = corner == null
+                                    ? const CornerCharacter(
+                                        spec: CharacterPresets.signature)
+                                    : corner.copyWith(
+                                        visible: !corner.visible,
+                                        collapsed: false);
+                              }),
+                              child: const Text('Nhân vật ở góc bảng'),
+                            ),
                             const Divider(height: 6),
                             MenuItemButton(
                               leadingIcon: const Icon(Icons.zoom_in, size: 16),
@@ -290,12 +320,29 @@ class ClassicMenuBar extends StatelessWidget {
                     ),
                   ),
                 ),
+                // Tên file đang mở (* = có thay đổi chưa lưu): chữ nhỏ, dịu.
+                Expanded(
+                  flex: 2,
+                  child: ListenableBuilder(
+                    listenable: files,
+                    builder: (context, _) => Text(
+                      files.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                          color: NotetiThemeData.of(context).mutedText,
+                          fontSize: 11.5),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
                 RetroButton(
                   width: 28,
                   height: 22,
                   tooltip: 'Hoàn tác (Ctrl+Z)',
                   onPressed: c.canUndo ? c.undo : null,
-                  child: const Icon(Icons.undo, size: 16),
+                  child: const Icon(Icons.undo_rounded, size: 16),
                 ),
                 const SizedBox(width: 3),
                 RetroButton(
@@ -303,7 +350,7 @@ class ClassicMenuBar extends StatelessWidget {
                   height: 22,
                   tooltip: 'Làm lại (Ctrl+Y)',
                   onPressed: c.canRedo ? c.redo : null,
-                  child: const Icon(Icons.redo, size: 16),
+                  child: const Icon(Icons.redo_rounded, size: 16),
                 ),
                 const SizedBox(width: 8),
                 RetroButton(
@@ -317,7 +364,7 @@ class ClassicMenuBar extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.auto_fix_high, size: 15),
+                      const Icon(Icons.auto_fix_high_rounded, size: 15),
                       if (!compact) ...[
                         const SizedBox(width: 4),
                         const Text('Nắn nét'),
@@ -360,7 +407,7 @@ class _ZoomControl extends StatelessWidget {
               tooltip: 'Thu nhỏ (Ctrl −)',
               onPressed: () =>
                   cam.zoomAt(cam.viewportCenter, 1 / ZoomIndicator.step),
-              child: const Icon(Icons.remove, size: 14),
+              child: const Icon(Icons.remove_rounded, size: 14),
             ),
           RetroButton(
             width: 50,
@@ -376,7 +423,7 @@ class _ZoomControl extends StatelessWidget {
               tooltip: 'Phóng to (Ctrl +)',
               onPressed: () =>
                   cam.zoomAt(cam.viewportCenter, ZoomIndicator.step),
-              child: const Icon(Icons.add, size: 14),
+              child: const Icon(Icons.add_rounded, size: 14),
             ),
         ],
       ),

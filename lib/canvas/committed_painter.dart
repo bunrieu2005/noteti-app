@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 
 import '../models/page_document.dart';
 import '../ui/board_theme.dart';
+import 'character_assets.dart';
 import 'drawing_controller.dart';
 import 'element_renderer.dart';
 import 'image_cache.dart';
@@ -27,14 +28,19 @@ class CommittedPainter extends CustomPainter {
     required this.palette,
     required this.showIndices,
   }) : super(
-          // Ảnh giải mã xong (hiếm, 1 lần / ảnh) → vẽ lại để thay ô chờ.
+          // Ảnh giải mã xong (hiếm, 1 lần / ảnh) → vẽ lại để thay ô chờ;
+          // ảnh PNG nhân vật nạp xong cũng vậy.
           repaint: isActive
               ? Listenable.merge(<Listenable>[
                   controller.revision,
                   controller.textEdit,
                   ImageDecodeCache.decoded,
+                  CharacterAssets.instance,
                 ])
-              : ImageDecodeCache.decoded,
+              : Listenable.merge(<Listenable>[
+                  ImageDecodeCache.decoded,
+                  CharacterAssets.instance,
+                ]),
         );
 
   final DrawingController controller;

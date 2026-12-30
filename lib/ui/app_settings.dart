@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../character/corner_character.dart';
+
 import 'theme/noteti_theme.dart';
 import 'theme/themes.dart';
 
@@ -13,6 +15,7 @@ class AppSettings extends ChangeNotifier {
   NotetiThemeData _theme;
   BoardBackground _background = BoardBackground.squares;
   bool _showIndices = true;
+  CornerCharacter? _corner;
 
   NotetiThemeData get theme => _theme;
   bool get dark => _theme.isDark;
@@ -20,6 +23,15 @@ class AppSettings extends ChangeNotifier {
 
   /// Hiện chỉ số 0, 1, 2... dưới các ô Array.
   bool get showIndices => _showIndices;
+
+  /// Nhân vật trang trí ở góc bảng; null = chưa đặt.
+  CornerCharacter? get corner => _corner;
+
+  set corner(CornerCharacter? value) {
+    if (_corner == value) return;
+    _corner = value;
+    notifyListeners();
+  }
 
   set theme(NotetiThemeData value) {
     if (identical(_theme, value)) return;

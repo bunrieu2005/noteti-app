@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../canvas/drawing_controller.dart';
 import '../canvas/element_renderer.dart';
 import '../canvas/sim_renderer.dart';
+import '../character/corner_character.dart';
 import '../geometry/math_stamps/catalog.dart';
 import '../models/algebra/algebra_element.dart';
 import '../models/algebra/contingency_table.dart';
@@ -18,6 +19,7 @@ import '../models/algebra/venn.dart';
 import '../models/code_block.dart';
 import '../models/element.dart';
 import '../models/array_element.dart';
+import '../models/character_element.dart';
 import '../models/math_stamp.dart';
 import '../models/sim/sim_array.dart';
 import '../models/sim/sim_element.dart';
@@ -28,9 +30,11 @@ import '../models/sim/sim_stack_queue.dart';
 import '../models/sim/sim_var.dart';
 import '../models/text_node.dart';
 import '../storage/file_actions.dart';
+import 'classic/retro_box.dart';
 import 'theme/noteti_theme.dart';
 
 part 'algebra_toolbar.dart';
+part 'character_toolbar.dart';
 part 'sim_toolbar.dart';
 
 /// Thanh nổi ngay trên (hoặc dưới, nếu sát mép trên) chữ / ảnh đang chọn.
@@ -40,7 +44,8 @@ part 'sim_toolbar.dart';
 /// - Ảnh: [−] [+] | [Đổi ảnh] | [Xoay 90°] | [Tỉ lệ gốc] | [Xóa]
 /// - Mẫu hình học: [−] [+] [Tỉ lệ] | [Nét đứt] [Nhãn] [Đường phụ] | [Xóa]
 ///   (Nhãn / Đường phụ chỉ hiện khi hình có lớp đó.)
-/// - Mô phỏng: xem sim_toolbar.dart; Đại số: xem algebra_toolbar.dart.
+/// - Mô phỏng: xem sim_toolbar.dart; Đại số: xem algebra_toolbar.dart;
+///   Nhân vật: xem character_toolbar.dart.
 ///
 /// Ẩn khi đang kéo, đang gõ chữ, ở Tổng quan hoặc khi đối tượng đã cuộn
 /// khuất. Chỉ phần thanh nhận chuột; vùng còn lại để canvas xử lý.
@@ -87,6 +92,9 @@ class SelectionToolbar extends StatelessWidget {
       onPressed: c.deleteSelected,
     );
     if (e is SimElement) return _simButtons(context, c, e, delete);
+    if (e is CharacterElement) {
+      return _characterButtons(context, c, files, e, delete);
+    }
     if (e is AlgebraElement) return _algebraButtons(context, c, e, delete);
     if (e is ArrayElement) {
       return [
@@ -290,6 +298,7 @@ class TextFontButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final activeSide = NotetiThemeData.of(context).activeSide;
     final current = controller.textFont;
     return TextFieldTapRegion(
       child: Row(
@@ -307,6 +316,7 @@ class TextFontButtons extends StatelessWidget {
                     minimumSize: const Size(0, 32),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     visualDensity: VisualDensity.compact,
+                    side: font == current ? activeSide : null,
                     backgroundColor:
                         font == current ? scheme.secondaryContainer : null,
                     foregroundColor: font == current
@@ -336,11 +346,9 @@ class _Bar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
+    return PopupSurface(
       elevation: 4,
-      color: scheme.surface,
-      borderRadius: BorderRadius.circular(8),
+      radius: 8,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         // Cửa sổ hẹp hơn thanh → cuộn ngang thay vì tràn.
@@ -440,6 +448,7 @@ class _Choice extends StatelessWidget {
             minimumSize: const Size(0, 32),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             visualDensity: VisualDensity.compact,
+            side: selected ? NotetiThemeData.of(context).activeSide : null,
             backgroundColor: selected ? scheme.secondaryContainer : null,
             foregroundColor:
                 selected ? scheme.onSecondaryContainer : scheme.onSurface,
@@ -481,6 +490,7 @@ class _Toggle extends StatelessWidget {
             minimumSize: const Size(0, 32),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             visualDensity: VisualDensity.compact,
+            side: value ? NotetiThemeData.of(context).activeSide : null,
             backgroundColor: value ? scheme.secondaryContainer : null,
             foregroundColor:
                 value ? scheme.onSecondaryContainer : scheme.onSurface,

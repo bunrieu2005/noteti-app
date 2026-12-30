@@ -15,6 +15,10 @@ import 'package:noteti/models/sim/sim_element.dart';
 import 'package:noteti/models/sim/sim_graph.dart';
 import 'package:noteti/models/sim/sim_stack_queue.dart';
 import 'package:noteti/models/sim/sim_var.dart';
+import 'package:noteti/ui/board_viewport.dart';
+import 'package:noteti/ui/classic/classic_frame.dart';
+import 'package:noteti/ui/classic/classic_menu_bar.dart';
+import 'package:noteti/ui/classic/palette_bar.dart';
 import 'package:noteti/ui/classic/retro_box.dart';
 import 'package:noteti/ui/eraser_icon.dart';
 import 'package:noteti/ui/page_overview.dart';
@@ -431,11 +435,10 @@ void main() {
   });
 
   group('Pastel Retro (khung retro, mặc định)', () {
-    testWidgets('Mặc định hiện khung: title, menu, cột công cụ, bảng màu',
+    testWidgets('Mặc định hiện khung: menu, cột công cụ, bảng màu',
         (tester) async {
       await tester.pumpWidget(const NotetiApp());
 
-      expect(find.text('noteti'), findsOneWidget);
       for (final menu in ['File', 'Edit', 'View', 'Theme']) {
         expect(find.text(menu), findsOneWidget);
       }
@@ -455,9 +458,63 @@ void main() {
         expect(find.text(label), findsNothing);
       }
       expect(find.text('100%'), findsOneWidget);
-      expect(find.textContaining('Giữ yên cuối nét'), findsOneWidget);
       // Bút đang chọn → ô Bút tô màu nhấn.
       expect(_retro(tester, 'Bút (P)').selected, isTrue);
+    });
+
+    testWidgets('Menu sát mép trên, bảng màu sát mép dưới, canvas lấp giữa',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      final screen = tester.getRect(find.byType(ClassicFrame));
+      final menu = tester.getRect(find.byType(ClassicMenuBar));
+      final palette = tester.getRect(find.byType(PaletteBar));
+      final canvas = tester.getRect(find.byType(BoardViewport));
+      expect(menu.top, screen.top);
+      expect(palette.bottom, screen.bottom);
+      // Ranh giới chỉ là đúng 1 đường kẻ 1px, không gờ nổi hay lề thừa.
+      expect(canvas.top - menu.bottom, 1);
+      expect(palette.top, canvas.bottom);
+    });
+
+    testWidgets('Nút nghỉ trong suốt; rê chuột / đang chọn mới hiện nền',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      const t = NotetiThemes.pastelRetro;
+      (Color, Color) look(String label) {
+        final box = tester.widget<AnimatedContainer>(find
+            .ancestor(
+                of: find.text(label), matching: find.byType(AnimatedContainer))
+            .first);
+        final border =
+            (box.foregroundDecoration! as BoxDecoration).border! as Border;
+        return ((box.decoration! as BoxDecoration).color!, border.top.color);
+      }
+
+      expect(look('Tẩy').$1.a, 0);
+      expect(look('Tẩy').$2.a, 0);
+      expect(look('Bút'), (t.accent, t.soft!.activeBorder));
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('Tẩy')));
+      await tester.pumpAndSettle();
+      expect(look('Tẩy').$1, t.soft!.hover);
+    });
+
+    testWidgets('Tên file nằm trên hàng menu, kèm * khi chưa lưu',
+        (tester) async {
+      await tester.pumpWidget(const NotetiApp());
+      final name = find.descendant(
+          of: find.byType(ClassicMenuBar),
+          matching: find.text('Bảng chưa đặt tên'));
+      expect(name, findsOneWidget);
+      expect(tester.getCenter(name).dy,
+          closeTo(tester.getCenter(find.text('File')).dy, 2));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await _mouseDrag(tester, const [Offset(300, 250), Offset(380, 300)]);
+      await tester.pump();
+      expect(find.text('Bảng chưa đặt tên *'), findsOneWidget);
     });
 
     testWidgets('Vẽ nét trong khung canvas → bật được Hoàn tác',
@@ -478,7 +535,6 @@ void main() {
       await tester.pumpWidget(const NotetiApp());
       await tester.tap(find.text('Chữ'));
       await tester.pump();
-      expect(find.textContaining('Bấm để gõ chữ'), findsOneWidget);
 
       await _mouseDrag(tester, const [Offset(300, 250)]);
       await tester.pump();
@@ -505,7 +561,6 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
       await tester.pump();
       expect(_retro(tester, '$_drawing Hình chữ nhật').selected, isTrue);
-      expect(find.textContaining('Hình chữ nhật: kéo từ góc'), findsOneWidget);
     });
 
     testWidgets('Bảng màu và độ dày đổi màu/nét hiện tại', (tester) async {
@@ -513,7 +568,9 @@ void main() {
       await tester.tap(find.byTooltip('#E53935'));
       await tester.tap(find.byTooltip('Độ dày 8'));
       await tester.pump();
-      expect(find.text('Bút · 8px'), findsOneWidget);
+      final c =
+          tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).controller;
+      expect((c.color, c.width), (0xFFE53935, 8));
       expect(_retro(tester, 'Độ dày 8').selected, isTrue);
     });
 
@@ -526,7 +583,7 @@ void main() {
       await tester.tap(find.text('Minimal Dark'));
       await tester.pumpAndSettle();
 
-      expect(find.text('noteti'), findsNothing);
+      expect(find.byType(ClassicFrame), findsNothing);
       expect(find.byIcon(Icons.edit), findsOneWidget); // thanh nổi
       expect(Theme.of(tester.element(find.byType(Scaffold))).brightness,
           Brightness.dark);
@@ -548,7 +605,7 @@ void main() {
           of: find.text('Pastel Retro'),
           matching: find.byWidgetPredicate((w) => w is PopupMenuEntry)));
       await tester.pumpAndSettle();
-      expect(find.text('noteti'), findsOneWidget);
+      expect(find.byType(ClassicFrame), findsOneWidget);
       // Công cụ được giữ nguyên khi đổi theme.
       expect(_retro(tester, '$_drawing Hình chữ nhật').selected, isTrue);
     });
@@ -660,7 +717,6 @@ void main() {
       await tapTooltip(tester, _openOverview);
       expect(_thumbnails, findsNWidgets(2));
       expect(find.text('Thêm trang'), findsOneWidget); // ô [+] cuối lưới
-      expect(find.textContaining('Tổng quan —'), findsOneWidget);
       expect(_retro(tester, _closeOverview).selected, isTrue);
 
       await tester.tap(find.text('Trang 1'));
@@ -764,7 +820,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Khối lập trình'), findsNothing);
       expect(_retro(tester, cellTip).selected, isTrue);
-      expect(find.textContaining('Bấm để gõ code'), findsOneWidget);
+      expect(
+          tester
+              .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+              .controller
+              .tool,
+          DrawingTool.code);
     });
 
     testWidgets('Bảng 2 chiều / QHĐ → hộp thoại Mô phỏng mở sẵn tab Bảng',

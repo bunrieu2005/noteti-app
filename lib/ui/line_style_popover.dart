@@ -126,11 +126,9 @@ class LineStylePanel extends StatelessWidget {
           ),
         );
 
-    return Material(
-      color: t.frame,
-      shape: RoundedRectangleBorder(
-          side: t.borderSide, borderRadius: t.borderRadius),
-      elevation: t.radius == 0 ? 0 : 6,
+    return PopupSurface(
+      elevation: 6,
+      bordered: true,
       child: SizedBox(
         width: width,
         child: Padding(
@@ -145,7 +143,7 @@ class LineStylePanel extends StatelessWidget {
                     style: TextStyle(
                         fontSize: 11,
                         color: t.mutedText,
-                        fontWeight: FontWeight.bold)),
+                        fontWeight: FontWeight.w600)),
               ),
               row(LineStyle.line),
               row(LineStyle.dashed),

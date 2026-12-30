@@ -5,12 +5,13 @@ import '../../canvas/drawing_controller.dart';
 import '../../storage/file_actions.dart';
 import '../line_style_popover.dart';
 import '../programming_panel.dart';
+import '../stroke_icons.dart';
 import '../theme/noteti_theme.dart';
 import '../tool_specs.dart';
 import 'retro_box.dart';
 
-/// Cột công cụ dọc bên trái: mỗi công cụ là một ô có viền, icon ở trên,
-/// nhãn ngắn ở dưới. Công cụ đang chọn tô nền màu nhấn.
+/// Cột công cụ dọc bên trái: mỗi công cụ là một ô liền nền, icon nét ở
+/// trên, nhãn ngắn ở dưới. Công cụ đang chọn tô nền màu nhấn.
 ///
 /// 3 nhóm: [Bút, Tẩy, Chữ, Lập trình] — [Đường, Toán] — [Chọn, Kéo].
 /// - "Đường": menu nổi chọn kiểu (thẳng, nét đứt, mũi tên…); icon đổi
@@ -70,6 +71,7 @@ class ToolColumn extends StatelessWidget {
                     : ToolSpec.of(DrawingTool.shape).tooltip,
                 onPressed: onMathLibrary,
               )),
+              gap(_CharacterCell(files: files)),
               _GroupDivider(color: t.border),
               // Điều hướng.
               gap(_cell(DrawingTool.select)),
@@ -109,10 +111,11 @@ class _ToolCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final glyph = StrokeIcon.glyphOf(spec.tool);
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        icon ?? spec.icon(size: 20),
+        icon ?? (glyph != null ? StrokeIcon(glyph) : spec.icon(size: 20)),
         const SizedBox(height: 3),
         Text(
           spec.label,
@@ -194,11 +197,43 @@ class _ProgrammingCell extends StatelessWidget {
       child: const Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.terminal, size: 20),
+          StrokeIcon(StrokeGlyph.terminal),
           SizedBox(height: 3),
           Text('Lập trình',
               maxLines: 1, softWrap: false, overflow: TextOverflow.fade),
         ],
+      ),
+    );
+  }
+}
+
+/// Ô "Nhân vật": mở / đóng bảng Nhân vật (không modal) cạnh phải bảng.
+class _CharacterCell extends StatelessWidget {
+  const _CharacterCell({required this.files});
+
+  final FileActions files;
+
+  @override
+  Widget build(BuildContext context) {
+    final studio = files.characterStudio;
+    return ListenableBuilder(
+      listenable: studio,
+      builder: (context, _) => RetroButton(
+        width: ToolColumn.cellWidth,
+        height: ToolColumn.cellHeight,
+        tooltip: 'Nhân vật (C) — chibi Nò / Tí: kéo thả vào trang, bong '
+            'bóng thoại, trang trí góc bảng',
+        selected: studio.isOpen,
+        onPressed: studio.toggle,
+        child: const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StrokeIcon(StrokeGlyph.character),
+            SizedBox(height: 3),
+            Text('Nhân vật',
+                maxLines: 1, softWrap: false, overflow: TextOverflow.fade),
+          ],
+        ),
       ),
     );
   }
@@ -215,7 +250,7 @@ class _GroupDivider extends StatelessWidget {
       width: ToolColumn.cellWidth - 16,
       height: 1,
       margin: const EdgeInsets.only(top: 2, bottom: 6),
-      color: color.withValues(alpha: 0.45),
+      color: color,
     );
   }
 }

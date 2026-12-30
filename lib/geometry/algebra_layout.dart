@@ -6,6 +6,8 @@ library;
 
 import 'dart:math' as math;
 
+import '../character/character_geometry.dart';
+import '../character/character_spec.dart';
 import '../models/algebra/algebra_element.dart';
 import '../models/algebra/contingency_table.dart';
 import '../models/algebra/dice_grid.dart';
@@ -16,6 +18,7 @@ import '../models/algebra/slot_box.dart';
 import '../models/algebra/urn_model.dart';
 import '../models/algebra/variation_table.dart';
 import '../models/algebra/venn.dart';
+import '../models/character_element.dart';
 
 /// Hình chữ nhật (tọa độ trang).
 class Box {
@@ -63,6 +66,7 @@ List<AlgSlot> algebraSlots(AlgebraElement e) {
     UrnModel u => UrnLayout(u).slots,
     VariationTable v => VariationLayout(v).slots,
     NumberLineElement n => NumberLineLayout(n).slots,
+    CharacterElement c => CharacterLayout(c).slots,
     _ => const <AlgSlot>[],
   };
   return [
@@ -718,4 +722,56 @@ class NumberLineLayout {
     final k = u.floor().clamp(0, n.points);
     return NumberLineElement.segmentRegion(k);
   }
+}
+
+// ----------------------------------------------------------- Nhân vật
+
+class CharacterLayout {
+  CharacterLayout(this.c) {
+    final ch = c.characterHeight;
+    character = Box(c.x, c.bottom - ch, c.width, ch);
+    scale = math.min(character.w / CharacterGeometry.width,
+        character.h / CharacterGeometry.height);
+    originX = character.cx - CharacterGeometry.width / 2 * scale;
+    originY = character.bottom - CharacterGeometry.height * scale;
+  }
+
+  final CharacterElement c;
+
+  /// Vùng nhân vật (không tính bong bóng).
+  late final Box character;
+
+  /// Đơn vị trang trên 1 đơn vị thiết kế, và gốc khung thiết kế.
+  late final double scale;
+  late final double originX;
+  late final double originY;
+
+  /// Đổi một khung trong không gian thiết kế sang tọa độ trang (tính cả lật).
+  Box design((double, double, double, double) r) {
+    final (x, y, w, h) = r;
+    final dx = c.spec.flip ? CharacterGeometry.width - x - w : x;
+    return Box(originX + dx * scale, originY + y * scale, w * scale, h * scale);
+  }
+
+  /// Thân bong bóng (phần trên khung, chừa chỗ cho đuôi).
+  Box get bubble {
+    final band = c.height - character.h;
+    final w = c.width * 0.92;
+    final x = c.bubbleRight ? c.x : c.right - w;
+    return Box(x, c.y, w, band * 0.78);
+  }
+
+  double get bubbleFontSize => _clamp(bubble.h * 0.3, 9, 40);
+
+  List<AlgSlot> get slots => [
+        if (c.hasBubble)
+          AlgSlot(CharacterElement.bubbleSlot, bubble.deflate(bubble.h * 0.12),
+              bubbleFontSize),
+        if (c.spec.prop == Prop.memeBoard)
+          AlgSlot(CharacterElement.memeSlot, design(CharacterGeometry.memeText),
+              _memeFont),
+      ];
+
+  double get _memeFont =>
+      _clamp(CharacterGeometry.memeText.$4 * scale * 0.42, 7, 40);
 }

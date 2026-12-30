@@ -1,3 +1,4 @@
+import '../character/character_spec.dart';
 import '../models/algebra/algebra_element.dart';
 import '../models/algebra/contingency_table.dart';
 import '../models/algebra/dice_grid.dart';
@@ -9,6 +10,7 @@ import '../models/algebra/slot_box.dart';
 import '../models/algebra/urn_model.dart';
 import '../models/algebra/variation_table.dart';
 import '../models/algebra/venn.dart';
+import '../models/character_element.dart';
 
 /// Mã hóa / giải mã đối tượng Đại số trong file .noteti
 /// (`{"type": "algebra", "kind": …}`).
@@ -78,6 +80,10 @@ Map<String, Object?> encodeAlgebra(AlgebraElement e) {
       m['area'] = g.area;
       m['a'] = g.a;
       m['b'] = g.b;
+    case CharacterElement c:
+      m['spec'] = c.spec.toJson();
+      if (c.bubble != null) m['bubble'] = c.bubble;
+      m['bubbleRight'] = c.bubbleRight;
     case NumberLineElement n:
       m['labels'] = n.labels;
       m['marks'] = n.marks;
@@ -251,6 +257,16 @@ AlgebraElement decodeAlgebra(Map<String, Object?> m) {
         area: m['area'] == true,
         a: m['a'] is String ? m['a']! as String : '-1',
         b: m['b'] is String ? m['b']! as String : '1',
+      );
+    case 'character':
+      return CharacterElement(
+        x: x,
+        y: y,
+        width: w,
+        height: h,
+        spec: CharacterSpec.fromJson(m['spec']),
+        bubble: m['bubble'] is String ? m['bubble']! as String : null,
+        bubbleRight: m['bubbleRight'] != false,
       );
     case 'number-line':
       final n = _list(m['labels'])

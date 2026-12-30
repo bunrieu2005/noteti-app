@@ -57,7 +57,7 @@ class PaletteBar extends StatelessWidget {
                 width: 1,
                 height: cell * 2 + gap,
                 margin: const EdgeInsets.symmetric(horizontal: 10),
-                color: t.border.withValues(alpha: 0.6),
+                color: t.border,
               ),
               PageBar(files: files, maxListWidth: listMax),
             ],
@@ -150,12 +150,13 @@ class _CurrentColor extends StatelessWidget {
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
           color: t.button,
+          borderRadius: t.borderRadius,
           border: Border.fromBorderSide(t.borderSide),
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: color,
-            border: Border.all(color: t.border.withValues(alpha: 0.5)),
+            borderRadius: BorderRadius.circular(math.max(0, t.radius - 2)),
           ),
         ),
       ),
@@ -187,7 +188,10 @@ class _WidthCell extends StatelessWidget {
       child: Container(
         width: 18,
         height: width.clamp(1, 12).toDouble(),
-        color: t.text,
+        decoration: BoxDecoration(
+          color: selected ? t.onAccent : t.text,
+          borderRadius: BorderRadius.circular(width / 2),
+        ),
       ),
     );
   }
@@ -217,20 +221,25 @@ class _Swatch extends StatelessWidget {
           onTap: onTap,
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
-            child: Container(
+            child: AnimatedContainer(
+              duration: kChromeFade,
+              curve: kChromeCurve,
               width: PaletteBar.cell,
               height: PaletteBar.cell,
               decoration: BoxDecoration(
                 color: color,
+                borderRadius: t.borderRadius,
                 border: Border.all(
-                  color: t.border,
-                  width: selected ? 2.5 : t.borderWidth,
+                  color: selected ? t.activeBorder : t.border,
+                  width: selected ? 2 : t.borderWidth,
                 ),
               ),
               // Đang chọn: thêm vòng sáng bên trong để nổi trên mọi màu.
               child: selected
                   ? DecoratedBox(
                       decoration: BoxDecoration(
+                        borderRadius:
+                            BorderRadius.circular(math.max(0, t.radius - 2)),
                         border: Border.all(color: t.button, width: 2),
                       ),
                     )

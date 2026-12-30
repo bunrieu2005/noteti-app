@@ -1660,8 +1660,16 @@ class DrawingController extends ChangeNotifier {
       return o.moveTo(_clampX(o.x + d.dx, o.width), o.y + d.dy);
     }
     final box = (x: o.x, y: o.y, width: o.width, height: o.height);
+    if (o.lockAspect && !h.isCorner) {
+      // Khóa tỉ lệ: tay nắm cạnh hoạt động như góc gần nhất.
+      h = switch (h) {
+        SelectionHandle.leftEdge => SelectionHandle.bottomLeft,
+        SelectionHandle.topEdge => SelectionHandle.topRight,
+        _ => SelectionHandle.bottomRight,
+      };
+    }
     final BoxRect r;
-    if (h.isCorner && keepAspect) {
+    if (h.isCorner && (keepAspect || o.lockAspect)) {
       r = resizeKeepingAspect(box, _corners.indexOf(h), p.dx, p.dy,
           minSide: math.max(o.minWidth, o.minHeight));
     } else {

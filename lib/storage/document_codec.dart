@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../canvas/page_layout.dart';
+import '../character/corner_character.dart';
 import '../geometry/element_transform.dart';
 import '../models/algebra/algebra_element.dart';
 import '../models/array_element.dart';
@@ -29,7 +30,8 @@ import 'algebra_codec.dart';
 /// Định dạng file (.noteti / .json), v3:
 /// ```json
 /// { "format": "noteti", "version": 3,
-///   "settings": { "theme": "pastel-retro", "background": "dots", "showIndices": true },
+///   "settings": { "theme": "pastel-retro", "background": "dots", "showIndices": true,
+///                 "corner": { "spec": {…}, "position": "bottom-right", … } },
 ///   "activePage": 0,
 ///   "pages": [ { "id": "p…", "elements": [ { "type": "stroke", ... },
 ///                { "type": "image", "image": "i…", "x": 0, "y": 0, ... },
@@ -49,6 +51,7 @@ class NotetiDocument {
     this.themeId,
     this.background,
     this.showIndices,
+    this.corner,
     this.session,
   });
 
@@ -58,6 +61,9 @@ class NotetiDocument {
   final String? themeId;
   final BoardBackground? background;
   final bool? showIndices;
+
+  /// Nhân vật trang trí ở góc bảng (null = file không ghi).
+  final CornerCharacter? corner;
 
   /// Thông tin phiên (chỉ dùng cho bản nháp tự động: file đang mở, dirty...).
   final Map<String, Object?>? session;
@@ -90,6 +96,7 @@ String encodeDocument(NotetiDocument doc) {
       if (doc.themeId != null) 'theme': doc.themeId,
       if (doc.background != null) 'background': doc.background!.name,
       if (doc.showIndices != null) 'showIndices': doc.showIndices,
+      if (doc.corner != null) 'corner': doc.corner!.toJson(),
     },
     'activePage': doc.activePage,
     if (doc.session != null) 'session': doc.session,
@@ -171,6 +178,7 @@ NotetiDocument decodeDocument(String source) {
     showIndices: settings['showIndices'] is bool
         ? settings['showIndices'] as bool
         : null,
+    corner: CornerCharacter.fromJson(settings['corner']),
     session: map['session'] is Map<String, Object?>
         ? map['session'] as Map<String, Object?>
         : null,

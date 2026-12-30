@@ -91,9 +91,12 @@ class _PageBarState extends State<PageBar> {
                           child: Text(
                             '${i + 1}',
                             style: TextStyle(
-                              fontWeight: i == active
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
+                              // Theme "mềm": độ đậm do nút quyết định.
+                              fontWeight: t.soft != null
+                                  ? null
+                                  : i == active
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
                             ),
                           ),
                         ),
@@ -107,7 +110,7 @@ class _PageBarState extends State<PageBar> {
               height: _height,
               tooltip: 'Thêm trang',
               onPressed: _c.addPage,
-              child: const Icon(Icons.add, size: 16),
+              child: const Icon(Icons.add_rounded, size: 16),
             ),
             const SizedBox(width: 8),
             RetroButton(
@@ -117,7 +120,7 @@ class _PageBarState extends State<PageBar> {
                   ? 'Xóa trang ${active + 1}'
                   : 'Cần ít nhất 2 trang để xóa',
               onPressed: count >= 2 ? widget.files.deleteActivePage : null,
-              child: const Icon(Icons.delete_outline, size: 16),
+              child: const Icon(Icons.delete_outline_rounded, size: 16),
             ),
             const SizedBox(width: 8),
             RetroButton(
@@ -131,7 +134,7 @@ class _PageBarState extends State<PageBar> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.grid_view, size: 15),
+                  Icon(Icons.grid_view_rounded, size: 15),
                   SizedBox(width: 4),
                   Text('Tổng quan'),
                 ],
