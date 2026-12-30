@@ -15,7 +15,7 @@ chữ **NÒTE TÍ** đen đậm nghiêng, mascot **Nò** (bé tóc nâu cầm b�
 |---|---|
 | `style.css` | Nguồn chuẩn của token màu, font, khối dùng chung |
 | `templates/post.html` | Khung trống có chú thích, chỗ cần thay là `[[...]]` |
-| `examples/` | 2 ảnh đã duyệt (HTML + PNG): `01-cac-khoi` (Khối lập trình), `02-bang-trang` (bảng trắng / Coming soon) |
+| `examples/` | 3 ảnh đã duyệt (HTML + PNG): `01-cac-khoi` (Khối lập trình), `02-bang-trang` (bảng trắng / Coming soon), `03-nhan-vat` (Nhân vật khi đăng nhập) |
 | `assets/mascot.png` | Mascot Nò, nền trong suốt (cắt từ avatar) |
 | `assets/*.png` | Ảnh chụp app dùng trong ví dụ |
 | `scripts/render.py` | HTML → PNG 1080×1350 bằng Chrome/Edge headless |
@@ -69,7 +69,17 @@ chữ **NÒTE TÍ** đen đậm nghiêng, mascot **Nò** (bé tóc nâu cầm b�
   "Tích hợp Toán học sẵn với chương trình THPT", "Tích hợp để mô tả Thuật toán cho lập trình".
 - Chỉ nêu tính năng có thật trong code: khối code C/C++/Python có tô màu; các mô phỏng mảng, bảng 2 chiều/QHĐ,
   ngăn xếp/hàng đợi, danh sách liên kết, cây nhị phân, đồ thị; nắn nét; kẻ khung thành mảng; nhiều trang;
-  chèn ảnh; 3 theme Pastel Retro / Minimal Light / Minimal Dark; tự lưu nháp; file `.noteti`; xuất PNG.
+  chèn ảnh; 3 theme Pastel Retro / Minimal Light / Minimal Dark; tự lưu nháp; file `.noteti`; xuất PNG;
+  **Nhân vật** (Nam/Nữ, 3 dáng, Mặt/Tóc/Áo/Quần-váy/Giày dép/Phụ kiện, Gợi ý set).
+  Đăng nhập / mở khóa đồ premium **chưa có** (`CharacterConfig.characterUnlockEnabled = false`), nên khi nói tới đăng nhập phải gắn con dấu "Coming soon".
+- **Nhân vật = đồ trang trí cho bảng thêm xinh.** Không giới thiệu là "nói chuyện" và không đưa bong bóng thoại vào ảnh.
+  Gọi là "nhân vật", **không gọi là "bé"**. Ví dụ đã duyệt: tiêu đề "Giới thiệu tính năng / Nhân vật trang trí"
+  (ảnh tính năng nên mở đầu bằng "Giới thiệu tính năng …"; dài thì hạ h1 xuống 76px), dòng phụ "Đăng nhập là thả lên bảng cho xinh~ ✨",
+  nhãn "Thả lên bảng, trang trí cho xinh".
+- **Ảnh bảng phải có chữ ghi chú** để người xem nhận ra đây là bảng note. Ví dụ: một trang ôn Toán, nhân vật đứng ở các góc.
+  Ghi chú dùng `font-family: 'Segoe Print'`: trên Windows app vẽ chữ "viết tay" bằng chính font này
+  (Patrick Hand chưa được đóng gói). Dùng màu bút của app: đen `#1d1a17`, xanh `#1e88e5`, đỏ `#e53935`.
+  Xem `.note` trong `examples/03-nhan-vat.html`.
 
 ## Chụp app (Windows, app Flutter đang chạy, tiêu đề cửa sổ là `noteti`)
 
